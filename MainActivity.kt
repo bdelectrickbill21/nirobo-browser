@@ -121,6 +121,10 @@ open class BrowserActivity : Activity() {
     /** The sandbox is a private window that is locked down much further (see SandboxActivity). */
     protected open val isSandbox: Boolean get() = false
 
+    /** A website opened from its home screen icon, shown full screen like an app (see WebAppActivity). */
+    protected open val isApp: Boolean get() = false
+    private var appHost = ""
+
     /** "" = the normal Personal space, "work" = the Work space (own process, own logins, own tabs). */
     protected open val space: String get() = ""
 
@@ -284,7 +288,7 @@ open class BrowserActivity : Activity() {
         if (isSandbox) CookieManager.getInstance().setAcceptCookie(false)
         mobileUa = WebSettings.getDefaultUserAgent(this).replace("; wv", "")
         buildUi()
-        if (savedInstanceState == null && !isPrivate && !isSandbox) showDiscSplash()
+        if (savedInstanceState == null && !isPrivate && !isSandbox && !isApp) showDiscSplash()
         if (isPrivate) wipePrivateData()
         loadBlocklist()
         askNotificationsOnce()
@@ -294,9 +298,22 @@ open class BrowserActivity : Activity() {
         }
         val data = intent?.dataString
         // like Chrome: bring back last time's tabs, then open a tapped link on top of them
-        val restored = !isPrivate && !isSandbox && restoreSession()
+        val restored = !isPrivate && !isSandbox && !isApp && restoreSession()
+        if (isApp) appHost = hostOf(data ?: "")
         if (isWebAddress(data) || !restored) newTab(if (isWebAddress(data)) data else startUrl, false)
         handleWidget(intent)
+        if (isApp) updateAppBars(appHost)
+    }
+
+    /**
+     * App mode has no browser bars. The address bar comes back whenever the page is on another
+     * website, so you can always see where you are before typing a password.
+     */
+    private fun updateAppBars(host: String) {
+        bottomBar.visibility = View.GONE
+        tabStrip?.visibility = View.GONE
+        rail?.visibility = View.GONE
+        topBar.visibility = if (host.isEmpty() || host == appHost) View.GONE else View.VISIBLE
     }
 
     /** "Loading disc": a spinning disc on a blue screen for about a second and a half. Tap to skip. */
@@ -381,7 +398,7 @@ open class BrowserActivity : Activity() {
     }
 
     private fun saveSession() {
-        if (isPrivate || isSandbox) return
+        if (isPrivate || isSandbox || isApp) return
         val urls = tabs.map { it.url }.filter { it.isNotEmpty() }
         if (urls.isEmpty()) return
         val c = current
@@ -419,7 +436,8 @@ open class BrowserActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         val data = intent?.dataString
-        if (isWebAddress(data)) newTab(data, false)
+        // tapping an app's icon again just brings it back as you left it
+        if (isWebAddress(data) && !isApp) newTab(data, false)
         handleWidget(intent)
     }
 
@@ -462,11 +480,34 @@ open class BrowserActivity : Activity() {
             toast("Your home screen does not allow this")
             return
         }
-        val open = Intent(Intent.ACTION_VIEW, Uri.parse(url), this, MainActivity::class.java)
-        val label = (if (t.title.isEmpty() || t.title == url) hostOf(url) else t.title).take(24)
-        val info = android.content.pm.ShortcutInfo.Builder(this, "page_" + url.hashCode())
+        val title = (if (t.title.isEmpty() || t.title == url) hostOf(url) else t.title).take(24)
+        val fallback = t.icon
+        toast("Getting the website's logo\u2026")
+        t.web.evaluateJavascript(SiteIcon.FIND_JS) { answer ->
+            // the answer arrives as a quoted string
+            val found = try {
+                org.json.JSONTokener(answer).nextValue() as? String ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+            Thread {
+                val site = SiteIcon.load(found)
+                runOnUiThread {
+                    if (!isFinishing) pinApp(url, (site.name ?: title).take(24), site.icon ?: fallback)
+                }
+            }.start()
+        }
+    }
+
+    private fun pinApp(url: String, label: String, picture: Bitmap?) {
+        val sm = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
+        val open = Intent(Intent.ACTION_VIEW, Uri.parse(url), this, WebAppActivity::class.java)
+        val icon = if (picture != null) android.graphics.drawable.Icon.createWithBitmap(picture)
+        else android.graphics.drawable.Icon.createWithResource(this, applicationInfo.icon)
+        // a new id, so icons made the old way are left as they were
+        val info = android.content.pm.ShortcutInfo.Builder(this, "app_" + url.hashCode())
             .setShortLabel(label)
-            .setIcon(android.graphics.drawable.Icon.createWithResource(this, applicationInfo.icon))
+            .setIcon(icon)
             .setIntent(open)
             .build()
         sm.requestPinShortcut(info, null)
@@ -832,6 +873,7 @@ open class BrowserActivity : Activity() {
                     t.url = url
                     t.isAbout = AboutPages.isAbout(url)
                     t.host = hostOf(url)
+                    if (isApp && t === current) updateAppBars(t.host)
                 }
                 if (t === current) {
                     shield.text = "\uD83D\uDEE1 0"
@@ -1439,6 +1481,7 @@ open class BrowserActivity : Activity() {
         (t.web.parent as? ViewGroup)?.removeView(t.web)
         holder.addView(t.web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         addr.setText(t.url)
+        if (isApp && t.host.isNotEmpty()) updateAppBars(t.host)
         shield.text = "\uD83D\uDEE1 ${t.blocked}"
         updateChrome(t)
         bar.progress = t.progress
@@ -1455,13 +1498,13 @@ open class BrowserActivity : Activity() {
     private fun closeTab(t: Tab) {
         val i = tabs.indexOf(t)
         if (i < 0) return
-        if (!isPrivate && !isSandbox) store.pushClosed(t.url, t.title)
+        if (!isPrivate && !isSandbox && !isApp) store.pushClosed(t.url, t.title)
         tabs.removeAt(i)
         (t.web.parent as? ViewGroup)?.removeView(t.web)
         t.web.stopLoading()
         t.web.destroy()
         if (tabs.isEmpty()) {
-            if (isPrivate) {
+            if (isPrivate || isApp) {
                 finish()
                 return
             }
@@ -3081,6 +3124,11 @@ open class BrowserActivity : Activity() {
 
 /** The normal browser. */
 class MainActivity : BrowserActivity()
+
+/** A website opened from its home screen icon. Same logins as the browser, but no browser bars. */
+class WebAppActivity : BrowserActivity() {
+    override val isApp: Boolean get() = true
+}
 
 /**
  * The Work space: a second set of logins, cookies, tabs, bookmarks and history, so one phone can hold a

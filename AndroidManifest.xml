@@ -199,6 +199,14 @@
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- websites added to the home screen; not exported, so other apps cannot open it -->
+        <activity
+            android:name=".WebAppActivity"
+            android:exported="false"
+            android:documentLaunchMode="intoExisting"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- "Close private tabs" notification: must run in the private window's process -->
         <receiver
             android:name=".PrivateCloseReceiver"

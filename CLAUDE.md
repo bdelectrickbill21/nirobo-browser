@@ -154,3 +154,7 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 ## Dec 3 (later): "Open in Chrome window" for Google sign-in - UNBUILT
 - User confirmed on phone: tab grid, drag, Search mosaic, Yandex work.
 - `ChromeWindow.kt` (Custom Tab, no AndroidX). Offered on accounts.google.com sign-in pages + menu item; never in private/sandbox. Do not disguise the user agent to get past Google's rule.
+
+## Dec 3 (afternoon): home screen web apps - UNBUILT
+- `SiteIcon.kt` (manifest / apple-touch-icon logo), `WebAppActivity` (isApp: no bars, no session save; address bar returns on other hosts). Old shortcuts must be removed and re-added. Android's small badge on pinned shortcuts cannot be removed.
+- Pending offer: national-day launcher icons (Victory Day Dec 16 first); WebView MetricsOptOut.
