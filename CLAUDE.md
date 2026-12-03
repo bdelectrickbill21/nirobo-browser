@@ -162,3 +162,4 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 ## Dec 3 (evening): national-day icons - UNBUILT
 - Web app shortcut test passed on phone.
 - `DayIcon.kt` + activity-aliases `.Icon*`; vector `drawable__ic_day_*.xml` (no workflow change). Shown on the day and the day before. NEXT: offline file sender (second app).
+- Icons redrawn as full pictures (`_fg` + `_bg` per day); `drawable__ic_day_mark.xml` is no longer used.
