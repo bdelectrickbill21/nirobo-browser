@@ -73,10 +73,7 @@
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
 
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- the home screen icon lives in the activity-alias entries below -->
 
             <!-- lets the phone offer Nirobo Browser when you open a web link -->
             <intent-filter>
@@ -87,6 +84,66 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".IconNormal"
+            android:targetActivity=".MainActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconLanguage"
+            android:targetActivity=".MainActivity"
+            android:icon="@drawable/ic_day_language"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconIndependence"
+            android:targetActivity=".MainActivity"
+            android:icon="@drawable/ic_day_independence"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconNewYear"
+            android:targetActivity=".MainActivity"
+            android:icon="@drawable/ic_day_newyear"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconVictory"
+            android:targetActivity=".MainActivity"
+            android:icon="@drawable/ic_day_victory"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- the download engine's background service (see Downloader.kt) -->
         <service

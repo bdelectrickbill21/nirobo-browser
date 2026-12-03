@@ -158,3 +158,7 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 ## Dec 3 (afternoon): home screen web apps - UNBUILT
 - `SiteIcon.kt` (manifest / apple-touch-icon logo), `WebAppActivity` (isApp: no bars, no session save; address bar returns on other hosts). Old shortcuts must be removed and re-added. Android's small badge on pinned shortcuts cannot be removed.
 - Pending offer: national-day launcher icons (Victory Day Dec 16 first); WebView MetricsOptOut.
+
+## Dec 3 (evening): national-day icons - UNBUILT
+- Web app shortcut test passed on phone.
+- `DayIcon.kt` + activity-aliases `.Icon*`; vector `drawable__ic_day_*.xml` (no workflow change). Shown on the day and the day before. NEXT: offline file sender (second app).

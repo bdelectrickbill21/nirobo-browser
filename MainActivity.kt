@@ -3123,7 +3123,13 @@ open class BrowserActivity : Activity() {
 }
 
 /** The normal browser. */
-class MainActivity : BrowserActivity()
+class MainActivity : BrowserActivity() {
+    // changed when you leave the app, so the home screen never jumps while you are using it
+    override fun onStop() {
+        super.onStop()
+        DayIcon.apply(this)
+    }
+}
 
 /** A website opened from its home screen icon. Same logins as the browser, but no browser bars. */
 class WebAppActivity : BrowserActivity() {
