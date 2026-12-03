@@ -26,6 +26,10 @@
     <!-- Without this, Android 11 and newer hides "Search", "Translate" and "Share" from the
          text-selection menu, and the browser cannot see which apps can open a link. -->
     <queries>
+        <!-- lets "Open in Chrome window" find a browser that can do it -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />

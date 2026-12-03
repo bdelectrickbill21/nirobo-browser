@@ -80,6 +80,9 @@ internal class Tab(val web: WebView) {
     /** Small picture of the page for the tab screen. Kept in memory only, never written to the phone. */
     var thumb: Bitmap? = null
     var icon: Bitmap? = null
+    /** The page that opened this tab as a pop-up. */
+    var openerUrl: String? = null
+    var offeredChrome: Boolean = false
     @Volatile var host: String = ""
 }
 
@@ -812,6 +815,13 @@ open class BrowserActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 t.blocked = 0
+                if (!isPrivate && !isSandbox && !t.offeredChrome && ChromeWindow.isGoogleSignIn(url)) {
+                    t.offeredChrome = true
+                    // go back to the site that asked for the sign-in, not to Google's middle step
+                    val from = t.openerUrl ?: t.url
+                    val site = if (from.startsWith("https://") && !ChromeWindow.isGoogleSignIn(from)) from else url
+                    view.post { offerChromeWindow(t, site) }
+                }
                 if (hostOf(url) != t.host) t.icon = null
                 // password manager fills in only on secure pages, never in private or sandbox windows
                 view.importantForAutofill =
@@ -924,6 +934,7 @@ open class BrowserActivity : Activity() {
                 val isLink = hit == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                     hit == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                 val nt = newTab(null, isLink && view === current?.web)
+                nt.openerUrl = t.url
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = nt.web
                 resultMsg.sendToTarget()
@@ -1606,6 +1617,26 @@ open class BrowserActivity : Activity() {
         } catch (e: Exception) {
         } catch (e: OutOfMemoryError) {
         }
+    }
+
+    private fun offerChromeWindow(t: Tab, site: String) {
+        if (isFinishing || t !== current) {
+            t.offeredChrome = false
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Google sign-in")
+            .setMessage(
+                "Google does not allow sign-in inside Nirobo. Open " + hostOf(site) +
+                    " in a Chrome window and sign in there? You stay signed in only in that window, " +
+                    "and Nirobo's ad blocking does not work in it."
+            )
+            .setPositiveButton("Open") { _, _ ->
+                if (!ChromeWindow.open(this, site)) toast("Install or update Chrome first")
+                else if (t.openerUrl != null) closeTab(t)
+            }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private fun showSwitcher() {
@@ -2424,6 +2455,11 @@ open class BrowserActivity : Activity() {
             item("\u2605", "Bookmarks", "") { loadInto(t, "about:bookmarks") }
             item("\uD83D\uDD52", "History", "") { loadInto(t, "about:history") }
             divider()
+        }
+        if (!isPrivate && !isSandbox && t.url.startsWith("https://")) {
+            item("\u2197", "Open in Chrome window", "") {
+                if (!ChromeWindow.open(this, t.url)) toast("Install or update Chrome first")
+            }
         }
         item("\uD83D\uDCE4", "Share\u2026", "") {
             val send = Intent(Intent.ACTION_SEND)

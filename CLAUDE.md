@@ -150,3 +150,7 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - `PrivateNotice.kt`: "Close private tabs" notification (receiver runs in `:private`).
 - `about:search` (menu "Search mosaic") and `AboutPages.ENGINES`. Splash now 0.6 s.
 - NEXT (user approved): second app "Nirobo Nearby" (new repo): offline file sender, then walkie-talkie + messages, then halal-friendly team quiz / treasure hunt (user to have a scholar review). Show range as estimate.
+
+## Dec 3 (later): "Open in Chrome window" for Google sign-in - UNBUILT
+- User confirmed on phone: tab grid, drag, Search mosaic, Yandex work.
+- `ChromeWindow.kt` (Custom Tab, no AndroidX). Offered on accounts.google.com sign-in pages + menu item; never in private/sandbox. Do not disguise the user agent to get past Google's rule.
