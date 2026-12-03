@@ -142,3 +142,11 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - Player skin now also on: menu popup (`showMenu`: `metalPanel`, "MAIN MENU" LCD title, round silver icon keys, gold `selectorBg` press glow), tab switcher = "SCENE SELECTION" (`chapterBg`, LCD chapter numbers 01.., gold ▶ on current tab), find bar (LCD input, metal bar). Still plain: AlertDialogs, suggestion dropdown, long-press link/page/media menus.
 - AUDIT ITEM 3 DONE (https fallback): https is still tried first (`toUrl`, `shouldOverrideUrlLoading`). Main-frame https error codes {-1,-6,-7,-8,-11} while `hasInternet()` -> error page offers "Open once on http" / "Always open this site on http" (links `about:openhttp?always=0|1&u=<enc http url>`, handled in `shouldOverrideUrlLoading`). `httpAllowed(host)`: private/LAN hosts always (also typed `192.168.1.1` or `router.local` now gets http), session set `httpSession`, saved set `Store.httpAllowed/addHttpAllowed/clearHttpAllowed` (key `httpHosts`; private/sandbox never save). "Clear browsing data" also clears http sites + site permissions. Site-info dialog says "NOT secure (http)". Mixed-content block unchanged.
 - Not done: a page to list/remove saved http sites; lock icon colour for http pages.
+
+## Dec 3: tab grid, background tabs, history delete, private notice, search mosaic - UNBUILT, check build log first
+- `TabGrid.kt` (hold + drag cards) + `buildSwitcher/refreshSwitcher/tabCard/captureThumb/moveTab` in MainActivity. Tab screen is clean dark, no longer DVD skin. Thumbnails stay in memory only.
+- Tapped target=_blank links and "Open in new tab" load in background; script-opened windows come to front.
+- History: search, delete one / last / hour / 24h / 7 days / older / all; `Store.addHistoryLater` writes off the main thread.
+- `PrivateNotice.kt`: "Close private tabs" notification (receiver runs in `:private`).
+- `about:search` (menu "Search mosaic") and `AboutPages.ENGINES`. Splash now 0.6 s.
+- NEXT (user approved): second app "Nirobo Nearby" (new repo): offline file sender, then walkie-talkie + messages, then halal-friendly team quiz / treasure hunt (user to have a scholar review). Show range as estimate.

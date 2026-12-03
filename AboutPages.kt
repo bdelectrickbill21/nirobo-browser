@@ -29,7 +29,21 @@ internal object AboutPages {
     val NAMES = listOf(
         "blank", "home", "internet", "web", "phone", "bookmarks", "history",
         "downloads", "settings", "shield", "news", "version", "nirobo",
-        "update", "charge", "battery", "sandbox", "calc", "mail", "protect"
+        "update", "charge", "battery", "sandbox", "calc", "mail", "protect", "search"
+    )
+
+    /** id, name, search address. The words are added at the end. */
+    val ENGINES = listOf(
+        Triple("nirobo", "Nirobo", "https://nirobo.pages.dev/?q="),
+        Triple("google", "Google", "https://www.google.com/search?q="),
+        Triple("bing", "Bing", "https://www.bing.com/search?q="),
+        Triple("ddg", "DuckDuckGo", "https://duckduckgo.com/?q="),
+        Triple("yandex", "Yandex", "https://yandex.com/search/?text="),
+        Triple("brave", "Brave", "https://search.brave.com/search?q="),
+        Triple("startpage", "Startpage", "https://www.startpage.com/do/search?query="),
+        Triple("yahoo", "Yahoo", "https://search.yahoo.com/search?p="),
+        Triple("ecosia", "Ecosia", "https://www.ecosia.org/search?q="),
+        Triple("mojeek", "Mojeek", "https://www.mojeek.com/search?q=")
     )
 
     fun isAbout(url: String): Boolean = url.startsWith("about:")
@@ -575,14 +589,40 @@ internal object AboutPages {
         return page("Bookmarks", dark, body, script)
     }
 
+    private fun searchMosaic(dark: Boolean): String {
+        val tiles = ENGINES.joinToString("") { "<button onclick=\"find('${it.first}')\">${it.second}</button>" }
+        val body = """
+        <h1>Search mosaic</h1>
+        <p class="sub">Type your words, then tap a tile.</p>
+        <input id="q" placeholder="Search words" autocomplete="off" style="width:100%;box-sizing:border-box;font:inherit;padding:12px 14px;border-radius:12px;border:1px solid #888;background:transparent;color:inherit">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">$tiles</div>
+        """
+        val script = """
+        function find(id){
+          var q=document.getElementById('q');
+          if(!q.value.trim()){q.focus();return}
+          Bridge.searchWith(id,q.value)}
+        """
+        return page("Search mosaic", dark, body, script)
+    }
+
     private fun history(dark: Boolean): String {
         val body = """
         <h1>History</h1>
         <p class="sub">Pages you visited in the normal browser.</p>
-        <p><button class="ghost" onclick="clearAll()">Clear all history</button></p>
+        <input id="q" placeholder="Search history" autocomplete="off" oninput="show()" style="width:100%;box-sizing:border-box;font:inherit;padding:12px 14px;border-radius:12px;border:1px solid #888;background:transparent;color:inherit">
+        <p>
+          <button class="ghost" onclick="del('last','the newest entry')">Last one</button>
+          <button class="ghost" onclick="del('hour','the last hour')">Last hour</button>
+          <button class="ghost" onclick="del('day','the last 24 hours')">Last 24 hours</button>
+          <button class="ghost" onclick="del('week','the last 7 days')">Last 7 days</button>
+          <button class="ghost" onclick="del('older','everything older than 7 days')">Older than 7 days</button>
+          <button class="ghost" onclick="del('all','ALL history')">All history</button>
+        </p>
         <div class="card" id="list"></div>
         """
         val script = """
+        var A=[];
         function esc(s){return String(s).replace(/[&<>"]/g,function(c){
           return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
         function when(ts){
@@ -593,22 +633,23 @@ internal object AboutPages {
           if(diff<604800)return Math.floor(diff/86400)+' d ago';
           return d.toLocaleDateString();
         }
-        function draw(){
-          (function(json){
-            var a; try{a=JSON.parse(json)}catch(e){a=[]}
-            var el=document.getElementById('list');
-            if(!a.length){el.innerHTML='<div class="empty">Nothing here yet.</div>';return}
-            var h='';
-            for(var i=0;i<a.length;i++){
-              h+='<div class="item" onclick="open_(\''+encq(a[i].u)+'\')">'+
-                 '<div class="t">'+esc(a[i].t)+'</div>'+
-                 '<div class="u">'+esc(a[i].u)+' · '+when(a[i].ts)+'</div></div>';
-            }
-            el.innerHTML=h;
-          })(Bridge.history());
+        function show(){
+          var q=document.getElementById('q').value.toLowerCase(),h='';
+          for(var i=0;i<A.length;i++){
+            if(q&&(A[i].t+' '+A[i].u).toLowerCase().indexOf(q)<0)continue;
+            h+='<div class="item" onclick="go_('+i+')" style="display:flex;align-items:center">'+
+               '<div style="flex:1;min-width:0;overflow:hidden"><div class="t">'+esc(A[i].t)+'</div>'+
+               '<div class="u">'+esc(A[i].u)+' · '+when(A[i].ts)+'</div></div>'+
+               '<div onclick="rm(event,'+i+')" aria-label="Delete" style="padding:10px 14px">✕</div></div>';
+          }
+          document.getElementById('list').innerHTML=h||'<div class="empty">Nothing here.</div>';
         }
-        function open_(u){Bridge.open(decodeURIComponent(u))}
-        function clearAll(){Bridge.clearHistory();draw()}
+        function draw(){try{A=JSON.parse(Bridge.history())}catch(e){A=[]}show()}
+        function go_(i){Bridge.open(A[i].u)}
+        function rm(ev,i){ev.stopPropagation();Bridge.removeHistory(A[i].u);draw()}
+        function del(range,words){
+          if(range!=='last'&&!confirm('Delete '+words+'?'))return;
+          Bridge.deleteHistory(range);draw()}
         draw();
         """
         return page("History", dark, body, script)
@@ -877,14 +918,20 @@ internal object AboutPages {
             <div class="si" data-g="engine" data-v="google" onclick="setEngine('google')"><div class="dot"></div><div class="t"><b>Google</b></div></div>
             <div class="si" data-g="engine" data-v="ddg" onclick="setEngine('ddg')"><div class="dot"></div><div class="t"><b>DuckDuckGo</b></div></div>
             <div class="si" data-g="engine" data-v="bing" onclick="setEngine('bing')"><div class="dot"></div><div class="t"><b>Bing</b></div></div>
+            <div class="si" data-g="engine" data-v="yandex" onclick="setEngine('yandex')"><div class="dot"></div><div class="t"><b>Yandex</b></div></div>
+            <div class="si" data-g="engine" data-v="brave" onclick="setEngine('brave')"><div class="dot"></div><div class="t"><b>Brave</b></div></div>
+            <div class="si" data-g="engine" data-v="startpage" onclick="setEngine('startpage')"><div class="dot"></div><div class="t"><b>Startpage</b></div></div>
+            <div class="si" data-g="engine" data-v="yahoo" onclick="setEngine('yahoo')"><div class="dot"></div><div class="t"><b>Yahoo</b></div></div>
+            <div class="si" data-g="engine" data-v="ecosia" onclick="setEngine('ecosia')"><div class="dot"></div><div class="t"><b>Ecosia</b></div></div>
+            <div class="si" data-g="engine" data-v="mojeek" onclick="setEngine('mojeek')"><div class="dot"></div><div class="t"><b>Mojeek</b></div></div>
           </div>
           <div class="sh">Your own engines</div>
           <div class="sg" id="custom-engines"></div>
           <div class="sh">Add a search engine</div>
           <div style="padding:0 2px">
-            <input class="field" id="ce-name" placeholder="Name, for example Yandex" autocapitalize="words" autocomplete="off" maxlength="30">
+            <input class="field" id="ce-name" placeholder="Name of the engine" autocapitalize="words" autocomplete="off" maxlength="30">
             <div style="height:10px"></div>
-            <input class="field" id="ce-url" placeholder="https://yandex.com/search/?text=%s" type="url" autocapitalize="off" autocomplete="off">
+            <input class="field" id="ce-url" placeholder="https://example.com/search?q=%s" type="url" autocapitalize="off" autocomplete="off">
             <div class="note">Put <b>%s</b> where the search words go. Open the engine in the browser, search for the word test, then copy the address and change the word test to %s.</div>
             <button onclick="addEng()">Add engine</button>
             <div class="note" id="ce-msg"></div>
@@ -1020,11 +1067,13 @@ internal object AboutPages {
           g('v-'+id).classList.add('on');window.scrollTo(0,0)}
         function sw(id,on){var e=g('sw-'+id);if(!e)return;if(on)e.classList.add('on');else e.classList.remove('on')}
         function engineOf(u){u=u||'';
-          if(u.indexOf('google.')>=0)return 'google';
-          if(u.indexOf('duckduckgo')>=0)return 'ddg';
-          if(u.indexOf('bing.com')>=0)return 'bing';
+          var m={'google.com/search':'google','duckduckgo.com':'ddg','bing.com':'bing','yandex.com':'yandex',
+            'search.brave.com':'brave','startpage.com':'startpage','search.yahoo.com':'yahoo',
+            'ecosia.org':'ecosia','mojeek.com':'mojeek'};
+          for(var k in m)if(u.indexOf(k)>=0)return m[k];
           return 'nirobo'}
-        var NAMES={nirobo:'Nirobo',google:'Google',ddg:'DuckDuckGo',bing:'Bing'};
+        var NAMES={nirobo:'Nirobo',google:'Google',ddg:'DuckDuckGo',bing:'Bing',yandex:'Yandex',brave:'Brave',
+          startpage:'Startpage',yahoo:'Yahoo',ecosia:'Ecosia',mojeek:'Mojeek'};
         function dots(group,val){
           var e=document.querySelectorAll('[data-g="'+group+'"]');
           for(var i=0;i<e.length;i++){
@@ -1740,6 +1789,7 @@ internal object AboutPages {
         "update" -> update(dark)
         "bookmarks" -> bookmarks(dark)
         "history" -> history(dark)
+        "search" -> searchMosaic(dark)
         "downloads" -> downloads(dark)
         "settings" -> settings(dark)
         "shield" -> shield(dark)
@@ -1790,6 +1840,27 @@ internal class Bridge(
     @JavascriptInterface
     fun clearHistory() {
         store.clearHistory()
+    }
+
+    @JavascriptInterface
+    fun removeHistory(url: String) {
+        store.removeHistory(url)
+    }
+
+    @JavascriptInterface
+    fun deleteHistory(range: String) {
+        if (range == "all") store.clearHistory() else store.deleteHistory(range)
+        // the "recently closed tabs" list would still show the same pages
+        if (range != "last") store.clearClosed()
+    }
+
+    /** Search mosaic: only engines from the fixed list below can be chosen. */
+    @JavascriptInterface
+    fun searchWith(id: String, words: String) {
+        val engine = AboutPages.ENGINES.firstOrNull { it.first == id } ?: return
+        val q = words.trim()
+        if (q.isEmpty()) return
+        open(engine.third + java.net.URLEncoder.encode(q, "UTF-8"))
     }
 
     @JavascriptInterface
@@ -1990,12 +2061,8 @@ internal class Bridge(
         when (key) {
             "theme" -> store.theme = value.toIntOrNull() ?: 0
             "readerSize" -> store.readerSize = (value.toIntOrNull() ?: 18).coerceIn(14, 26)
-            "engine" -> store.searchUrl = when (value) {
-                "google" -> "https://www.google.com/search?q="
-                "ddg" -> "https://duckduckgo.com/?q="
-                "bing" -> "https://www.bing.com/search?q="
-                else -> "https://nirobo.pages.dev/?q="
-            }
+            "engine" -> store.searchUrl =
+                (AboutPages.ENGINES.firstOrNull { it.first == value } ?: AboutPages.ENGINES[0]).third
             "bar" -> {
                 store.barBottom = value == "bottom"
                 act.runOnUiThread { act.applyBarPosition() }

@@ -77,6 +77,9 @@ internal class Tab(val web: WebView) {
     var isAbout: Boolean = false
     /** A restored tab waits here and only loads when you open it, to save memory and data. */
     var pending: String? = null
+    /** Small picture of the page for the tab screen. Kept in memory only, never written to the phone. */
+    var thumb: Bitmap? = null
+    var icon: Bitmap? = null
     @Volatile var host: String = ""
 }
 
@@ -143,7 +146,9 @@ open class BrowserActivity : Activity() {
     private lateinit var bar: ProgressBar
     private lateinit var tabCount: TextView
     private lateinit var switcher: LinearLayout
-    private lateinit var switcherList: LinearLayout
+    private lateinit var switcherGrid: TabGrid
+    private lateinit var switcherCount: TextView
+    private lateinit var switcherSearch: EditText
     private lateinit var findBar: LinearLayout
     private lateinit var findInput: EditText
     private lateinit var topBar: LinearLayout
@@ -224,15 +229,6 @@ open class BrowserActivity : Activity() {
         s.addState(intArrayOf(android.R.attr.state_pressed), gold)
         s.addState(intArrayOf(), ColorDrawable(Color.TRANSPARENT))
         return s
-    }
-
-    /** A tab row in the scene-selection screen. */
-    private fun chapterBg(selected: Boolean): GradientDrawable {
-        val g = GradientDrawable()
-        g.setColor(if (selected) 0x99285FD0.toInt() else 0x66102A80)
-        g.cornerRadius = dp(10).toFloat()
-        g.setStroke(dp(if (selected) 2 else 1), Color.parseColor(if (selected) "#FFD45A" else "#8FA6D6"))
-        return g
     }
 
     // ---------- plain http (only when the person says so) ----------
@@ -350,7 +346,7 @@ open class BrowserActivity : Activity() {
         col.addView(lcdText)
         splash.addView(col, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         root.addView(splash, FrameLayout.LayoutParams(-1, -1))
-        disc.animate().rotationBy(1080f).setDuration(1700).setInterpolator(LinearInterpolator()).start()
+        disc.animate().rotationBy(360f).setDuration(600).setInterpolator(LinearInterpolator()).start()
         var gone = false
         fun dismiss() {
             if (gone) return
@@ -358,7 +354,7 @@ open class BrowserActivity : Activity() {
             splash.animate().alpha(0f).setDuration(280).withEndAction { root.removeView(splash) }.start()
         }
         splash.setOnClickListener { dismiss() }
-        Handler(Looper.getMainLooper()).postDelayed({ dismiss() }, 1700)
+        Handler(Looper.getMainLooper()).postDelayed({ dismiss() }, 600)
     }
 
     /** Opens the tabs that were open when the app was last left. Only the tab you were on loads right away. */
@@ -658,54 +654,7 @@ open class BrowserActivity : Activity() {
         applyBarPosition()
         root.addView(page, FrameLayout.LayoutParams(match, match))
 
-        switcher = LinearLayout(this)
-        switcher.orientation = LinearLayout.VERTICAL
-        switcher.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xFF1D4DB8.toInt(), 0xFF0A1F66.toInt(), 0xFF030A24.toInt())
-        )
-        switcher.isClickable = true
-        switcher.visibility = View.GONE
-
-        val head = LinearLayout(this)
-        head.orientation = LinearLayout.HORIZONTAL
-        head.gravity = Gravity.CENTER_VERTICAL
-        head.background = glossBar()
-        head.setPadding(dp(14), dp(8), dp(8), dp(8))
-        val headTitle = label(if (isSandbox) "SANDBOX SCENES" else if (isPrivate) "PRIVATE SCENES" else "SCENE SELECTION", 14f, lcd)
-        headTitle.typeface = android.graphics.Typeface.MONOSPACE
-        headTitle.letterSpacing = 0.12f
-        head.addView(headTitle, LinearLayout.LayoutParams(0, wrap, 1f))
-        fun headButton(text: String, action: () -> Unit) {
-            val t = label(text, 12f, Color.parseColor("#1A2230"))
-            t.typeface = android.graphics.Typeface.DEFAULT_BOLD
-            t.gravity = Gravity.CENTER
-            t.background = silverKey(false)
-            t.setPadding(dp(11), dp(8), dp(11), dp(8))
-            t.setOnClickListener { action() }
-            val lp = LinearLayout.LayoutParams(wrap, wrap)
-            lp.leftMargin = dp(6)
-            head.addView(t, lp)
-        }
-        headButton("\uFF0B New") {
-            newTab(startUrl, false)
-            hideSwitcher()
-        }
-        if (!isPrivate) {
-            headButton("\uD83D\uDD76 Private") {
-                openPrivate(null)
-                hideSwitcher()
-            }
-        }
-        headButton("\u2715 All") { closeAll() }
-        switcher.addView(head, LinearLayout.LayoutParams(match, wrap))
-
-        val scroll = ScrollView(this)
-        switcherList = LinearLayout(this)
-        switcherList.orientation = LinearLayout.VERTICAL
-        scroll.addView(switcherList, FrameLayout.LayoutParams(match, wrap))
-        switcher.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f))
-        root.addView(switcher, FrameLayout.LayoutParams(match, match))
+        buildSwitcher()
 
         setContentView(root)
     }
@@ -863,6 +812,7 @@ open class BrowserActivity : Activity() {
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 t.blocked = 0
+                if (hostOf(url) != t.host) t.icon = null
                 // password manager fills in only on secure pages, never in private or sandbox windows
                 view.importantForAutofill =
                     if (url.startsWith("https://") && !isPrivate && !isSandbox) View.IMPORTANT_FOR_AUTOFILL_YES
@@ -896,7 +846,7 @@ open class BrowserActivity : Activity() {
                     injectShieldScripts(view, t)
                     if (store.cookieBlock) view.evaluateJavascript(COOKIE_JS, null)
                     if (t.reader) applyReader(t)
-                    if (!isPrivate) store.addHistory(url, t.title)
+                    if (!isPrivate) store.addHistoryLater(url, t.title)
                 }
             }
 
@@ -962,9 +912,18 @@ open class BrowserActivity : Activity() {
                 t.title = title ?: ""
             }
 
+            override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+                t.icon = icon
+            }
+
             override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
                 if (isSandbox || !isUserGesture) return false
-                val nt = newTab(null, false)
+                // a link you tapped loads behind the page you are reading;
+                // a window opened by a button (sign-in, payment) comes to the front
+                val hit = view.hitTestResult.type
+                val isLink = hit == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    hit == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                val nt = newTab(null, isLink && view === current?.web)
                 val transport = resultMsg.obj as WebView.WebViewTransport
                 transport.webView = nt.web
                 resultMsg.sendToTarget()
@@ -1399,8 +1358,17 @@ open class BrowserActivity : Activity() {
         val t = createTab()
         tabs.add(t)
         if (!background) switchTo(t)
+        // a tab that is not on the screen still needs a size, or some pages lay out wrongly
+        else if (holder.width > 0 && holder.height > 0) {
+            t.web.measure(
+                View.MeasureSpec.makeMeasureSpec(holder.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(holder.height, View.MeasureSpec.EXACTLY)
+            )
+            t.web.layout(0, 0, holder.width, holder.height)
+        }
         updateTabCount()
         if (input != null) loadInto(t, input)
+        if (background && winMode) rebuildTabStrip()
         if (background) Toast.makeText(this, "Opened in a background tab", Toast.LENGTH_SHORT).show()
         return t
     }
@@ -1454,6 +1422,7 @@ open class BrowserActivity : Activity() {
     }
 
     private fun switchTo(t: Tab) {
+        current?.let { if (it !== t) captureThumb(it) }
         current = t
         holder.removeAllViews()
         (t.web.parent as? ViewGroup)?.removeView(t.web)
@@ -1514,66 +1483,232 @@ open class BrowserActivity : Activity() {
         tabCount.text = String.format("%02d", tabs.size)
     }
 
+    private fun rounded(color: Int, radius: Int): GradientDrawable {
+        val g = GradientDrawable()
+        g.setColor(color)
+        g.cornerRadius = dp(radius).toFloat()
+        return g
+    }
+
+    private fun buildSwitcher() {
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val ink = Color.parseColor("#E8E8EA")
+
+        switcher = LinearLayout(this)
+        switcher.orientation = LinearLayout.VERTICAL
+        switcher.setBackgroundColor(Color.parseColor("#131314"))
+        switcher.isClickable = true
+        switcher.visibility = View.GONE
+
+        switcherCount = label("1", 15f, ink)
+        switcherCount.gravity = Gravity.CENTER
+        switcherCount.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        switcherCount.background = rounded(Color.parseColor("#38393C"), 14)
+        val head = FrameLayout(this)
+        head.addView(switcherCount, FrameLayout.LayoutParams(dp(80), dp(40), Gravity.CENTER))
+        if (isPrivate) {
+            val kind = label(if (isSandbox) "Sandbox" else "Private", 13f, Color.parseColor("#C9A6FF"))
+            head.addView(kind, FrameLayout.LayoutParams(wrap, wrap, Gravity.START or Gravity.CENTER_VERTICAL))
+        }
+        head.setPadding(dp(16), dp(10), dp(16), dp(10))
+        switcher.addView(head, LinearLayout.LayoutParams(match, wrap))
+
+        switcherSearch = EditText(this)
+        switcherSearch.setSingleLine(true)
+        switcherSearch.hint = "Search your tabs"
+        switcherSearch.textSize = 16f
+        switcherSearch.setTextColor(ink)
+        switcherSearch.setHintTextColor(Color.parseColor("#A8A9AD"))
+        switcherSearch.background = rounded(Color.parseColor("#333436"), 22)
+        switcherSearch.setPadding(dp(18), dp(10), dp(18), dp(10))
+        // what you type here must not be learned by the keyboard in a private window
+        if (isPrivate) switcherSearch.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        switcherSearch.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {
+                filterSwitcher()
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val searchLp = LinearLayout.LayoutParams(match, wrap)
+        searchLp.setMargins(dp(16), 0, dp(16), dp(4))
+        switcher.addView(switcherSearch, searchLp)
+
+        val scroll = ScrollView(this)
+        switcherGrid = TabGrid(this, scroll) { from, to -> moveTab(from, to) }
+        scroll.addView(switcherGrid, FrameLayout.LayoutParams(match, wrap))
+        switcher.addView(scroll, LinearLayout.LayoutParams(match, 0, 1f))
+
+        val foot = FrameLayout(this)
+        val back = label("\u2190", 24f, ink)
+        back.contentDescription = "Back to the page"
+        back.setPadding(dp(18), dp(8), dp(18), dp(8))
+        back.setOnClickListener { hideSwitcher() }
+        foot.addView(back, FrameLayout.LayoutParams(wrap, wrap, Gravity.START or Gravity.CENTER_VERTICAL))
+        val plus = label("\uFF0B", 24f, Color.parseColor("#1B2447"))
+        plus.contentDescription = "New tab"
+        plus.gravity = Gravity.CENTER
+        plus.background = rounded(Color.parseColor("#BAC6F5"), 14)
+        plus.setOnClickListener {
+            hideSwitcher()
+            newTab(startUrl, false)
+        }
+        foot.addView(plus, FrameLayout.LayoutParams(dp(54), dp(48), Gravity.CENTER))
+        val more = label("\u22EE", 24f, ink)
+        more.contentDescription = "More tab actions"
+        more.setPadding(dp(22), dp(8), dp(22), dp(8))
+        more.setOnClickListener { showSwitcherMenu() }
+        foot.addView(more, FrameLayout.LayoutParams(wrap, wrap, Gravity.END or Gravity.CENTER_VERTICAL))
+        foot.setPadding(0, dp(8), 0, dp(8))
+        switcher.addView(foot, LinearLayout.LayoutParams(match, wrap))
+
+        root.addView(switcher, FrameLayout.LayoutParams(match, match))
+    }
+
+    private fun showSwitcherMenu() {
+        val names = ArrayList<String>()
+        val acts = ArrayList<() -> Unit>()
+        fun add(name: String, action: () -> Unit) {
+            names.add(name)
+            acts.add(action)
+        }
+        if (!isPrivate) {
+            add("New private tab") {
+                hideSwitcher()
+                openPrivate(null)
+            }
+            add("Reopen closed tab") {
+                hideSwitcher()
+                reopenClosedTab()
+            }
+        }
+        add(if (isPrivate) "Close private tabs" else "Close all tabs") { closeAll() }
+        AlertDialog.Builder(this).setItems(names.toTypedArray()) { _, i -> acts[i]() }.show()
+    }
+
+    /** Takes the small picture of a page that has been on the screen. */
+    private fun captureThumb(t: Tab) {
+        val w = t.web
+        if (!w.isAttachedToWindow || w.width <= 0 || w.height <= 0) return
+        try {
+            val tw = 360
+            val scale = tw.toFloat() / w.width
+            val th = minOf((w.height * scale).toInt(), 460)
+            if (th <= 0) return
+            val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565)
+            val c = Canvas(bmp)
+            c.drawColor(Color.WHITE)
+            c.scale(scale, scale)
+            c.translate(-w.scrollX.toFloat(), -w.scrollY.toFloat())
+            w.draw(c)
+            t.thumb = bmp
+        } catch (e: Exception) {
+        } catch (e: OutOfMemoryError) {
+        }
+    }
+
     private fun showSwitcher() {
         hideKeyboard()
-        refreshSwitcher()
+        current?.let { captureThumb(it) }
+        switcherSearch.setText("")
         switcher.visibility = View.VISIBLE
+        refreshSwitcher()
     }
 
     private fun hideSwitcher() {
+        if (switcher.visibility != View.VISIBLE) return
+        hideKeyboard()
         switcher.visibility = View.GONE
     }
 
     private fun refreshSwitcher() {
-        switcherList.removeAllViews()
+        switcherGrid.removeAllViews()
+        switcherCount.text = tabs.size.toString()
+        if (switcher.visibility != View.VISIBLE) return
+        for (t in tabs) switcherGrid.addCard(tabCard(t))
+        filterSwitcher()
+    }
+
+    private fun filterSwitcher() {
+        val q = switcherSearch.text.toString().trim().lowercase()
+        for (i in 0 until minOf(switcherGrid.childCount, tabs.size)) {
+            val t = tabs[i]
+            val hit = q.isEmpty() || t.title.lowercase().contains(q) || t.url.lowercase().contains(q)
+            switcherGrid.getChildAt(i).visibility = if (hit) View.VISIBLE else View.GONE
+        }
+        switcherGrid.canDrag = q.isEmpty()
+        switcherGrid.requestLayout()
+    }
+
+    private fun moveTab(from: Int, to: Int) {
+        if (from !in tabs.indices || to !in tabs.indices) return
+        val t = tabs.removeAt(from)
+        tabs.add(to, t)
+        refreshSwitcher()
+        if (winMode) rebuildTabStrip()
+        saveSession()
+    }
+
+    private fun tabCard(t: Tab): View {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        if (isPrivate) {
-            val note = label(
-                if (isSandbox) "Sandbox: scripts, cookies, storage and downloads are blocked. Everything is erased when you close it."
-                else "Nothing is saved here. Everything is erased when you close these tabs.",
-                13f, Color.parseColor("#B9C9F2")
-            )
-            note.setPadding(dp(14), dp(10), dp(14), dp(10))
-            switcherList.addView(note, LinearLayout.LayoutParams(match, wrap))
+        val on = t === current
+        val ink = Color.parseColor(if (on) "#1B2447" else "#E8E8EA")
+        val name = if (t.title.isNotEmpty()) t.title else if (t.url.isNotEmpty()) t.url else "New tab"
+
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        card.background = rounded(Color.parseColor(if (on) "#BAC6F5" else "#333436"), 18)
+        card.setPadding(dp(5), dp(4), dp(5), dp(5))
+
+        val head = LinearLayout(this)
+        head.orientation = LinearLayout.HORIZONTAL
+        head.gravity = Gravity.CENTER_VERTICAL
+        val icon = t.icon
+        if (icon != null) {
+            val iv = android.widget.ImageView(this)
+            iv.setImageBitmap(icon)
+            val lp = LinearLayout.LayoutParams(dp(18), dp(18))
+            lp.leftMargin = dp(6)
+            head.addView(iv, lp)
         }
-        for ((i, t) in tabs.withIndex()) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(12), dp(10), dp(6), dp(10))
-            row.background = chapterBg(t === current)
+        val title = label(name, 14f, ink)
+        title.setSingleLine(true)
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.setPadding(dp(8), 0, 0, 0)
+        head.addView(title, LinearLayout.LayoutParams(0, wrap, 1f))
+        val x = label("\u2715", 17f, ink)
+        x.contentDescription = "Close tab"
+        x.setPadding(dp(10), dp(7), dp(8), dp(7))
+        x.setOnClickListener { closeTab(t) }
+        head.addView(x, LinearLayout.LayoutParams(wrap, wrap))
+        card.addView(head, LinearLayout.LayoutParams(match, wrap))
 
-            val num = label(String.format("%02d", i + 1), 16f, lcd)
-            num.typeface = android.graphics.Typeface.MONOSPACE
-            num.setPadding(0, 0, dp(12), 0)
-            row.addView(num)
-
-            val col = LinearLayout(this)
-            col.orientation = LinearLayout.VERTICAL
-            val title = label((if (t === current) "\u25B6 " else "") + (if (t.title.isEmpty()) "New tab" else t.title), 15f, Color.WHITE)
-            title.setSingleLine(true)
-            title.ellipsize = TextUtils.TruncateAt.END
-            val url = label(t.url, 12f, Color.parseColor("#B9C9F2"))
-            url.setSingleLine(true)
-            url.ellipsize = TextUtils.TruncateAt.END
-            col.addView(title)
-            col.addView(url)
-            row.addView(col, LinearLayout.LayoutParams(0, wrap, 1f))
-
-            val x = label("\u2715", 20f, Color.parseColor("#DDE8FF"))
-            x.setPadding(dp(14), dp(8), dp(14), dp(8))
-            x.setOnClickListener { closeTab(t) }
-            row.addView(x, LinearLayout.LayoutParams(wrap, wrap))
-
-            row.setOnClickListener {
-                switchTo(t)
-                hideSwitcher()
-            }
-            val rlp = LinearLayout.LayoutParams(match, wrap)
-            rlp.setMargins(dp(10), dp(5), dp(10), dp(5))
-            switcherList.addView(row, rlp)
+        val preview = FrameLayout(this)
+        preview.background = rounded(Color.parseColor("#1E1F22"), 14)
+        preview.clipToOutline = true
+        val thumb = t.thumb
+        if (thumb != null) {
+            val iv = android.widget.ImageView(this)
+            iv.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            iv.setImageBitmap(thumb)
+            preview.addView(iv, FrameLayout.LayoutParams(match, match))
+        } else {
+            // not looked at yet (for example a background tab): show its address instead
+            val hint = label(if (t.host.isNotEmpty()) t.host else t.url, 12f, Color.parseColor("#A8A9AD"))
+            hint.gravity = Gravity.CENTER
+            hint.setPadding(dp(8), dp(8), dp(8), dp(8))
+            preview.addView(hint, FrameLayout.LayoutParams(match, match))
         }
+        card.addView(preview, LinearLayout.LayoutParams(match, 0, 1f))
+
+        card.contentDescription = name
+        card.setOnClickListener {
+            hideSwitcher()
+            switchTo(t)
+        }
+        return card
     }
 
     // ---------- find in page ----------
@@ -1856,7 +1991,7 @@ open class BrowserActivity : Activity() {
             }
         }
         if (url.startsWith("https://")) {
-            add("Open $word in new tab") { newTab(url, false) }
+            add("Open $word in new tab") { newTab(url, true) }
             add("Copy $word link") { copyText("$word link", url, "Link copied") }
             add("Share $word link") { shareText(url) }
         }
@@ -2045,7 +2180,7 @@ open class BrowserActivity : Activity() {
         }
         if (img != null) {
             if (!isSandbox) add("Download image") { downloadImage(img) }
-            add("Open image in new tab") { newTab(img, false) }
+            add("Open image in new tab") { newTab(img, true) }
             add("Copy image link") { copyText("image link", img, "Image link copied") }
             add("Share image link") { shareText(img) }
             // sends the picture's address to Google, so it is only offered in normal windows
@@ -2056,8 +2191,8 @@ open class BrowserActivity : Activity() {
             }
         }
         if (url != null) {
-            add("Open in new tab") { newTab(url, false) }
-            add("Open in background tab") { newTab(url, true) }
+            add("Open in new tab") { newTab(url, true) }
+            add("Open in new tab and go there") { newTab(url, false) }
             if (!isPrivate) add("Open in private tab") { openPrivate(url) }
             if (!isSandbox) add("Open in sandbox") { openSandbox(url) }
             if (!isSandbox) add("Download link") { enqueueDownload(url, null, null, null) }
@@ -2280,6 +2415,7 @@ open class BrowserActivity : Activity() {
         divider()
 
         item("\uFF0B", "New tab", "") { newTab(startUrl, false) }
+        if (!isSandbox) item("\u25A6", "Search mosaic", "") { loadInto(t, "about:search") }
         if (!isPrivate && !isSandbox) item("\u21BA", "Reopen closed tab", "") { reopenClosedTab() }
         if (!isPrivate) item("\uD83D\uDD76", "New private tab", "") { openPrivate(null) }
         divider()
@@ -2771,6 +2907,7 @@ open class BrowserActivity : Activity() {
     override fun onResume() {
         super.onResume()
         current?.web?.onResume()
+        if (isPrivate && !isSandbox) PrivateNotice.show(this)
         if (!isPrivate) {
             NewsSaver.saveIfDue(this) { }
             Updater.check(this, false)
@@ -2784,6 +2921,10 @@ open class BrowserActivity : Activity() {
         }
         tabs.clear()
         if (isPrivate) wipePrivateData()
+        if (isPrivate && !isSandbox) {
+            PrivateNotice.closer = null
+            PrivateNotice.hide(this)
+        }
         super.onDestroy()
     }
 
@@ -2931,6 +3072,7 @@ class PrivateActivity : BrowserActivity() {
         } catch (e: Exception) {
         }
         super.onCreate(savedInstanceState)
+        PrivateNotice.closer = { finishAndRemoveTask() }
     }
 }
 

@@ -5,6 +5,10 @@ import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** One background thread writes history, in visit order. */
+private val historyWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+private val historyLock = Any()
+
 /**
  * Everything the browser remembers: settings, bookmarks, history, downloads,
  * and the per-site ad-shield switches.
@@ -279,27 +283,65 @@ internal class Store(ctx: Context, space: String = "") {
         JSONArray()
     }
 
+    /** Records a visit without making the screen wait: the list can hold 2000 entries. */
+    fun addHistoryLater(url: String, title: String) {
+        historyWriter.execute { addHistory(url, title) }
+    }
+
     /** Newest first, one entry per address, capped at 2000. */
     fun addHistory(url: String, title: String) {
         if (url.isEmpty()) return
         if (url.startsWith("about:") || url.startsWith("data:") || url.startsWith("javascript:")) return
-        val a = history()
-        val out = JSONArray()
-        val o = JSONObject()
-        o.put("u", url)
-        o.put("t", if (title.isEmpty()) url else title)
-        o.put("ts", System.currentTimeMillis())
-        out.put(o)
-        for (i in 0 until a.length()) {
-            if (out.length() >= 2000) break
-            val e = a.optJSONObject(i) ?: continue
-            if (e.optString("u") != url) out.put(e)
+        synchronized(historyLock) {
+            val a = history()
+            val out = JSONArray()
+            val o = JSONObject()
+            o.put("u", url)
+            o.put("t", if (title.isEmpty()) url else title)
+            o.put("ts", System.currentTimeMillis())
+            out.put(o)
+            for (i in 0 until a.length()) {
+                if (out.length() >= 2000) break
+                val e = a.optJSONObject(i) ?: continue
+                if (e.optString("u") != url) out.put(e)
+            }
+            p.edit().putString("history", out.toString()).apply()
         }
-        p.edit().putString("history", out.toString()).apply()
+    }
+
+    /** Keeps only the entries that [keep] says yes to. The first number is the position, 0 = newest. */
+    private fun filterHistory(keep: (Int, JSONObject) -> Boolean) {
+        synchronized(historyLock) {
+            val a = history()
+            val out = JSONArray()
+            for (i in 0 until a.length()) {
+                val e = a.optJSONObject(i) ?: continue
+                if (keep(i, e)) out.put(e)
+            }
+            p.edit().putString("history", out.toString()).apply()
+        }
+    }
+
+    fun removeHistory(url: String) = filterHistory { _, e -> e.optString("u") != url }
+
+    /** range: "last", "hour", "day", "week" or "older" (older than a week). Anything else does nothing. */
+    fun deleteHistory(range: String) {
+        val now = System.currentTimeMillis()
+        val hour = 3600_000L
+        val week = 7 * 24 * hour
+        when (range) {
+            "last" -> filterHistory { i, _ -> i != 0 }
+            "hour" -> filterHistory { _, e -> e.optLong("ts") < now - hour }
+            "day" -> filterHistory { _, e -> e.optLong("ts") < now - 24 * hour }
+            "week" -> filterHistory { _, e -> e.optLong("ts") < now - week }
+            "older" -> filterHistory { _, e -> e.optLong("ts") >= now - week }
+        }
     }
 
     fun clearHistory() {
-        p.edit().putString("history", "[]").apply()
+        synchronized(historyLock) {
+            p.edit().putString("history", "[]").apply()
+        }
     }
 
     // ---------------- session restore and recently closed tabs ----------------

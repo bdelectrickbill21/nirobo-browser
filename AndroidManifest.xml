@@ -195,6 +195,12 @@
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- "Close private tabs" notification: must run in the private window's process -->
+        <receiver
+            android:name=".PrivateCloseReceiver"
+            android:exported="false"
+            android:process=":private" />
+
         <!-- the sandbox: a locked-down window for links you do not trust. Its own process, its own storage. -->
         <activity
             android:name=".SandboxActivity"
