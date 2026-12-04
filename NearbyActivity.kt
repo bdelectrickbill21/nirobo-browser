@@ -1,0 +1,658 @@
+package org.nirobo.browser
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.NetworkInterface
+import java.util.concurrent.Executors
+
+/**
+ * Nearby (no internet): messages, walkie-talkie, file and app sending and a maths race between
+ * phones on one hotspot. It refuses to work while this phone has internet.
+ */
+class NearbyActivity : Activity(), NearbyLink.Listener {
+
+    private val chat = 10
+    private val audio = 20
+    private val offer = 30
+    private val accept = 31
+    private val chunk = 32
+    private val end = 33
+    private val question = 40
+    private val answer = 41
+    private val result = 42
+    private val rate = 16000
+
+    private var link: NearbyLink? = null
+    private val main = Handler(Looper.getMainLooper())
+    private val files = Executors.newSingleThreadExecutor()
+    private val speaker = Executors.newSingleThreadExecutor()
+    private var track: AudioTrack? = null
+    @Volatile private var talking = false
+
+    private lateinit var page: LinearLayout
+    private var status: TextView? = null
+    private var log: TextView? = null
+    private var logScroll: ScrollView? = null
+    private var code = ""
+    private var address = ""
+
+    /** A file you offered, waiting for someone to accept it. */
+    private class Offered(val name: String, val size: Long, val open: () -> InputStream?)
+    private class Incoming(val id: String, val name: String, val size: Long) {
+        var out: OutputStream? = null
+        var uri: Uri? = null
+        var got = 0L
+    }
+    private val offered = HashMap<String, Offered>()
+    private val incoming = java.util.concurrent.ConcurrentHashMap<String, Incoming>()
+    private var nextId = 0
+
+    private var questionId = 0
+    private var solution = 0
+    private var solved = true
+    private var asked = ""
+    private val scores = LinkedHashMap<String, Int>()
+
+    private val watch = object : Runnable {
+        override fun run() {
+            val l = link ?: return
+            if (online()) {
+                leave("Internet came on, so the group was closed to keep you offline.")
+                return
+            }
+            status?.text = statusText(l)
+            main.postDelayed(this, 4000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "Nearby (no internet)"
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        page = LinearLayout(this)
+        page.orientation = LinearLayout.VERTICAL
+        val pad = (14 * resources.displayMetrics.density).toInt()
+        page.setPadding(pad, pad, pad, pad)
+        setContentView(page)
+        showStart()
+    }
+
+    private fun text(s: String): TextView {
+        val t = TextView(this)
+        t.text = s
+        t.textSize = 15f
+        page.addView(t)
+        return t
+    }
+
+    private fun button(s: String, into: LinearLayout = page, onTap: () -> Unit): Button {
+        val b = Button(this)
+        b.text = s
+        b.isAllCaps = false
+        b.setOnClickListener { onTap() }
+        if (into === page) into.addView(b) else into.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+        return b
+    }
+
+    private fun field(hint: String, value: String): EditText {
+        val e = EditText(this)
+        e.hint = hint
+        e.setText(value)
+        e.setSingleLine(true)
+        page.addView(e)
+        return e
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    // ---------- joining ----------
+
+    private fun online(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        return cm.allNetworks.any {
+            cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }
+    }
+
+    private fun wifi(): WifiManager = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+
+    private fun myAddresses(): String {
+        return try {
+            NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filter { it.isSiteLocalAddress && it.address.size == 4 }
+                .joinToString("  or  ") { it.hostAddress ?: "" }
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun gateway(): String {
+        val g = wifi().dhcpInfo?.gateway ?: 0
+        if (g == 0) return ""
+        return "${g and 255}.${g shr 8 and 255}.${g shr 16 and 255}.${g shr 24 and 255}"
+    }
+
+    private fun showStart() {
+        page.removeAllViews()
+        status = null
+        log = null
+        text(
+            "1. Everyone turns mobile data OFF.\n" +
+                "2. One phone turns its hotspot ON and taps Host.\n" +
+                "3. The others join that hotspot, type the host's code and tap Join.\n"
+        )
+        val prefs = getSharedPreferences("nearby", Context.MODE_PRIVATE)
+        val name = field("Your name", prefs.getString("name", "") ?: "")
+        val joinCode = field("Code from the host (to join)", "")
+        val hostAt = field("Host address (usually filled in)", gateway())
+        fun who(): String {
+            val n = name.text.toString().trim().take(20).ifEmpty { Build.MODEL.take(20) }
+            prefs.edit().putString("name", n).apply()
+            return n
+        }
+        button("Host a group") {
+            if (online()) toast("Turn off mobile data and internet first")
+            else {
+                code = NearbyLink.newCode()
+                val l = NearbyLink(this)
+                try {
+                    link = l
+                    l.host(who(), code)
+                    showGroup()
+                } catch (e: Exception) {
+                    link = null
+                    toast("Could not start. Close Nirobo fully and try again.")
+                }
+            }
+        }
+        button("Join") {
+            val c = joinCode.text.toString().trim()
+            val a = hostAt.text.toString().trim()
+            val n = who()
+            if (online()) toast("Turn off mobile data and internet first")
+            else if (c.length != 10 || a.isEmpty()) toast("Type the 10-letter code and the host address")
+            else {
+                toast("Connecting…")
+                val l = NearbyLink(this)
+                Thread {
+                    try {
+                        l.join(a, n, c)
+                        runOnUiThread {
+                            if (isDestroyed) l.close() else {
+                                link = l
+                                address = a
+                                showGroup()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { toast("Could not join. Check the hotspot, code and address.") }
+                    }
+                }.start()
+            }
+        }
+    }
+
+    // ---------- the group ----------
+
+    @Suppress("DEPRECATION")
+    private fun statusText(l: NearbyLink): String {
+        val who = "In the group (${l.names.size}): ${l.names.joinToString(", ")}"
+        if (l.hosting) {
+            return "Code: $code\nAddress: ${myAddresses()}\n$who\n" +
+                "Range is your hotspot's: very roughly 10-30 m indoors."
+        }
+        val rssi = wifi().connectionInfo?.rssi ?: -127
+        val signal = when {
+            rssi > -60 -> "strong (near)"
+            rssi > -72 -> "medium"
+            else -> "weak - move closer or you may drop"
+        }
+        return "$who\nSignal to host: $signal"
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showGroup() {
+        val l = link ?: return
+        page.removeAllViews()
+        status = text(statusText(l))
+        val scroll = ScrollView(this)
+        val lines = TextView(this)
+        lines.textSize = 15f
+        scroll.addView(lines)
+        page.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        log = lines
+        logScroll = scroll
+
+        val message = field("Message", "")
+        button("Send message") {
+            val m = message.text.toString().trim().take(2000)
+            if (m.isNotEmpty()) {
+                link?.send(chat, "", m.toByteArray())
+                say("You: $m")
+                message.setText("")
+            }
+        }
+
+        val talk = button("Hold to talk") {}
+        talk.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.isPressed = true
+                    startTalking()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.isPressed = false
+                    talking = false
+                }
+            }
+            true
+        }
+
+        val row = LinearLayout(this)
+        page.addView(row)
+        button("Send file", row) { pickFile() }
+        button("Send app", row) { pickApp() }
+        button("Maths race", row) { if (link?.hosting == true) newQuestion() else answerQuestion() }
+
+        button("Leave group") { leave("You left the group.") }
+        main.postDelayed(watch, 4000)
+    }
+
+    private fun say(s: String) {
+        val v = log ?: return
+        v.append(s + "\n")
+        logScroll?.post { logScroll?.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun leave(why: String) {
+        talking = false
+        main.removeCallbacks(watch)
+        link?.close()
+        link = null
+        for (i in incoming.values) discard(i)
+        incoming.clear()
+        offered.clear()
+        showStart()
+        toast(why)
+    }
+
+    override fun onPeers(names: List<String>) {
+        runOnUiThread { link?.let { status?.text = statusText(it) } }
+    }
+
+    override fun onClosed(reason: String) {
+        runOnUiThread { leave(reason) }
+    }
+
+    override fun onMessage(type: Int, from: String, data: ByteArray) {
+        // voice and file pieces are handled right here, off the screen's thread
+        when (type) {
+            audio -> play(data)
+            chunk -> {
+                val i = incoming[from] ?: return
+                try {
+                    i.got += data.size
+                    if (i.got > i.size) throw java.io.IOException("too big")
+                    i.out?.write(data)
+                } catch (e: Exception) {
+                    incoming.remove(from)
+                    discard(i)
+                    runOnUiThread { say("Could not save ${i.name}") }
+                }
+            }
+            end -> {
+                val i = incoming.remove(from) ?: return
+                val ok = i.got == i.size && finishFile(i)
+                if (!ok) discard(i)
+                runOnUiThread { say(if (ok) "Saved ${i.name} in Downloads" else "${i.name} did not arrive complete") }
+            }
+            else -> {
+                val s = String(data)
+                runOnUiThread { handle(type, from, s) }
+            }
+        }
+    }
+
+    private fun handle(type: Int, from: String, s: String) {
+        if (isDestroyed || link == null) return
+        val parts = s.split("\n", limit = 3)
+        when (type) {
+            chat -> say("$from: $s")
+            offer -> {
+                val size = parts.getOrNull(1)?.toLongOrNull() ?: return
+                val name = safeName(parts.getOrNull(2) ?: return)
+                AlertDialog.Builder(this)
+                    .setTitle("$from wants to send a file")
+                    .setMessage("$name\n${size / 1024} KB\n\nAccept only if you expect it.")
+                    .setPositiveButton("Accept") { _, _ -> receive(from, parts[0], name, size) }
+                    .setNegativeButton("No", null)
+                    .show()
+            }
+            accept -> sendFile(from, s)
+            question -> {
+                questionId = parts[0].toIntOrNull() ?: return
+                asked = parts.getOrNull(1) ?: return
+                say("Question: $asked = ?   (tap Maths race to answer)")
+            }
+            answer -> judge(from, parts[0].toIntOrNull(), parts.getOrNull(1)?.toIntOrNull())
+            result -> say(s)
+        }
+    }
+
+    // ---------- walkie-talkie ----------
+
+    @SuppressLint("MissingPermission")
+    private fun startTalking() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            return
+        }
+        if (talking) return
+        talking = true
+        Thread {
+            var mic: AudioRecord? = null
+            try {
+                val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                val r = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400)
+                )
+                mic = r
+                r.startRecording()
+                val buffer = ByteArray(3200)
+                while (talking) {
+                    val n = r.read(buffer, 0, buffer.size)
+                    if (n <= 0) break
+                    link?.send(audio, "", buffer.copyOf(n))
+                }
+            } catch (e: Exception) {
+                runOnUiThread { toast("The microphone is not available") }
+            } finally {
+                talking = false
+                mic?.release()
+            }
+        }.start()
+    }
+
+    private fun play(data: ByteArray) {
+        if (speaker.isShutdown) return
+        speaker.execute {
+            try {
+                val t = track ?: AudioTrack.Builder()
+                    .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
+                    .setAudioFormat(
+                        AudioFormat.Builder().setSampleRate(rate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build()
+                    )
+                    .setBufferSizeInBytes(12800)
+                    .build().also {
+                        it.play()
+                        track = it
+                    }
+                t.write(data, 0, data.size)
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    // ---------- files and apps ----------
+
+    private fun pickFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "*/*"
+        try {
+            startActivityForResult(i, 2)
+        } catch (e: Exception) {
+            toast("No file picker on this phone")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (requestCode != 2 || resultCode != RESULT_OK) return
+        var name = "file"
+        var size = -1L
+        contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val s = c.getColumnIndex(OpenableColumns.SIZE)
+                if (n >= 0) name = c.getString(n) ?: name
+                if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+            }
+        }
+        if (size < 0) toast("This file cannot be sent") else offerFile(name, size) { contentResolver.openInputStream(uri) }
+    }
+
+    private fun pickApp() {
+        val pm = packageManager
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(launch, 0)
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .distinctBy { it.packageName }
+            // apps split into several files would not install from one, so they are left out
+            .filter { it.splitSourceDirs.isNullOrEmpty() }
+            .map { pm.getApplicationLabel(it).toString() to File(it.sourceDir) }
+            .sortedBy { it.first.lowercase() }
+        AlertDialog.Builder(this)
+            .setTitle("Send which app?")
+            .setItems(apps.map { it.first }.toTypedArray()) { _, n ->
+                val (label, apk) = apps[n]
+                offerFile("$label.apk", apk.length()) { apk.inputStream() }
+            }
+            .show()
+    }
+
+    private fun offerFile(name: String, size: Long, open: () -> InputStream?) {
+        if (link == null) return
+        if (online()) {
+            leave("Turn off internet before sending.")
+            return
+        }
+        val id = (++nextId).toString()
+        offered[id] = Offered(name, size, open)
+        link?.send(offer, "", "$id\n$size\n$name".toByteArray())
+        say("Offered $name. Waiting for others to accept.")
+    }
+
+    private fun sendFile(to: String, id: String) {
+        val f = offered[id] ?: return
+        val l = link ?: return
+        say("Sending ${f.name} to $to")
+        // one file at a time, so pieces of two files never mix
+        files.execute {
+            try {
+                f.open()?.use { input ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        l.sendNow(chunk, to, buffer.copyOf(n))
+                    }
+                }
+                l.sendNow(end, to, id.toByteArray())
+                runOnUiThread { say("Sent ${f.name} to $to") }
+            } catch (e: Exception) {
+                runOnUiThread { say("Could not send ${f.name}") }
+            }
+        }
+    }
+
+    private fun safeName(s: String): String {
+        val clean = s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trimStart('.')
+        return clean.takeLast(100).ifEmpty { "file" }
+    }
+
+    private fun receive(from: String, id: String, name: String, size: Long) {
+        if (incoming.containsKey(from)) {
+            toast("Wait for the first file from $from to finish, then ask for this one again")
+            return
+        }
+        val i = Incoming(id, name, size)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val v = ContentValues()
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1)
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException()
+                i.uri = uri
+                i.out = contentResolver.openOutputStream(uri)
+            } else {
+                val file = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name)
+                i.uri = Uri.fromFile(file)
+                i.out = file.outputStream()
+            }
+        } catch (e: Exception) {
+            discard(i)
+            toast("Could not create the file")
+            return
+        }
+        incoming[from] = i
+        link?.send(accept, from, id.toByteArray())
+        say("Receiving $name from $from")
+    }
+
+    private fun finishFile(i: Incoming): Boolean {
+        return try {
+            i.out?.close()
+            val uri = i.uri
+            if (Build.VERSION.SDK_INT >= 29 && uri != null) {
+                val v = ContentValues()
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                contentResolver.update(uri, v, null, null)
+            }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun discard(i: Incoming) {
+        try {
+            i.out?.close()
+            val uri = i.uri ?: return
+            if (uri.scheme == "file") File(uri.path ?: return).delete() else contentResolver.delete(uri, null, null)
+        } catch (e: Exception) {
+        }
+    }
+
+    // ---------- maths race: the host is the referee, the guests play ----------
+
+    private fun newQuestion() {
+        val a = (12..99).random()
+        val b = (3..12).random()
+        val kind = (0..2).random()
+        asked = when (kind) {
+            0 -> "$a + $b"
+            1 -> "$a - $b"
+            else -> "$a × $b"
+        }
+        solution = when (kind) {
+            0 -> a + b
+            1 -> a - b
+            else -> a * b
+        }
+        solved = false
+        questionId++
+        link?.send(question, "", "$questionId\n$asked".toByteArray())
+        say("You asked: $asked = $solution")
+    }
+
+    private fun answerQuestion() {
+        if (asked.isEmpty()) {
+            toast("Wait for the host to ask a question")
+            return
+        }
+        val box = EditText(this)
+        box.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+        val id = questionId
+        AlertDialog.Builder(this)
+            .setTitle("$asked = ?")
+            .setView(box)
+            .setPositiveButton("Send") { _, _ ->
+                // only the host sees your answer
+                link?.let { it.send(answer, it.names.firstOrNull() ?: "", "$id\n${box.text}".toByteArray()) }
+            }
+            .show()
+    }
+
+    private fun judge(from: String, id: Int?, value: Int?) {
+        if (link?.hosting != true || solved || id != questionId || value != solution) return
+        solved = true
+        scores[from] = (scores[from] ?: 0) + 1
+        val table = scores.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" }
+        val news = "$from solved $asked = $solution first. Scores: $table"
+        link?.send(result, "", news.toByteArray())
+        say(news)
+    }
+
+    // ---------- leaving ----------
+
+    override fun onPause() {
+        talking = false
+        super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (link == null) {
+            finish()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setMessage("Leave the group?")
+            .setPositiveButton("Leave") { _, _ -> finish() }
+            .setNegativeButton("Stay", null)
+            .show()
+    }
+
+    override fun onDestroy() {
+        talking = false
+        main.removeCallbacks(watch)
+        link?.close()
+        link = null
+        for (i in incoming.values) discard(i)
+        files.shutdownNow()
+        speaker.execute { track?.release() }
+        speaker.shutdown()
+        super.onDestroy()
+    }
+}

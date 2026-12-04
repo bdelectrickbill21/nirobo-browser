@@ -3,6 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- lets Nirobo Browser install its own updates (Android asks you once to allow it) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -26,6 +27,11 @@
     <!-- Without this, Android 11 and newer hides "Search", "Translate" and "Share" from the
          text-selection menu, and the browser cannot see which apps can open a link. -->
     <queries>
+        <!-- lets "Send app" list the apps that have an icon -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- lets "Open in Chrome window" find a browser that can do it -->
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
@@ -61,7 +67,7 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_day_normal"
         android:label="Nirobo Browser"
         android:usesCleartextTraffic="false"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
@@ -88,7 +94,7 @@
         <activity-alias
             android:name=".IconNormal"
             android:targetActivity=".MainActivity"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_day_normal"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
@@ -253,6 +259,12 @@
             android:taskAffinity="org.nirobo.browser.private"
             android:launchMode="singleTask"
             android:label="Nirobo Private"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".NearbyActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize" />
 

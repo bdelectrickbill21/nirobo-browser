@@ -163,3 +163,8 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - Web app shortcut test passed on phone.
 - `DayIcon.kt` + activity-aliases `.Icon*`; vector `drawable__ic_day_*.xml` (no workflow change). Shown on the day and the day before. NEXT: offline file sender (second app).
 - Icons redrawn as full pictures (`_fg` + `_bg` per day); `drawable__ic_day_mark.xml` is no longer used.
+
+## Dec 4: Nearby + new everyday icon - UNBUILT, not tested on phones
+- Built INTO the browser (user's choice): `NearbyLink.kt` (hotspot TCP, AES-GCM, JVM-tested) + `NearbyActivity.kt` (chat, hold-to-talk, files/APKs, maths race; refuses when internet is validated). Menu "Nearby (no internet)".
+- Everyday icon is now `drawable__ic_day_normal*.xml`.
+- Not done: Bluetooth / Wi-Fi Direct, GPS range map, background walkie-talkie.

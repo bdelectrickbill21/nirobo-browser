@@ -2490,6 +2490,9 @@ open class BrowserActivity : Activity() {
 
         item("\uFF0B", "New tab", "") { newTab(startUrl, false) }
         if (!isSandbox) item("\u25A6", "Search mosaic", "") { loadInto(t, "about:search") }
+        if (!isPrivate && !isSandbox) item("\uD83D\uDCE1", "Nearby (no internet)", "") {
+            startActivity(Intent(this, NearbyActivity::class.java))
+        }
         if (!isPrivate && !isSandbox) item("\u21BA", "Reopen closed tab", "") { reopenClosedTab() }
         if (!isPrivate) item("\uD83D\uDD76", "New private tab", "") { openPrivate(null) }
         divider()
