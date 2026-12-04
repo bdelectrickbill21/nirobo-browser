@@ -45,6 +45,12 @@ import java.util.concurrent.Executors
  */
 class NearbyActivity : Activity(), NearbyLink.Listener {
 
+    private var web: WebShare? = null
+    private var webFiles: TextView? = null
+    /** Files that came from another app's Share button, waiting for you to send them. */
+    private val shared = ArrayList<Offered>()
+    private var upload: Incoming? = null
+
     private val chat = 10
     private val audio = 20
     private val offer = 30
@@ -89,6 +95,11 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
 
     private val watch = object : Runnable {
         override fun run() {
+            if (web != null) {
+                if (online()) leave("Internet came on, so sharing was stopped.")
+                else main.postDelayed(this, 4000)
+                return
+            }
             val l = link ?: return
             if (online()) {
                 leave("Internet came on, so the group was closed to keep you offline.")
@@ -108,7 +119,145 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         val pad = (14 * resources.displayMetrics.density).toInt()
         page.setPadding(pad, pad, pad, pad)
         setContentView(page)
+        takeShared(intent)
         showStart()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+        if (link == null && web == null) showStart()
+        else if (web != null) {
+            for (f in shared) addToWeb(f)
+            shared.clear()
+        } else showGroup()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun takeShared(i: Intent?) {
+        val intent = i ?: return
+        val uris: List<Uri> = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList<Uri>()
+            else -> return
+        }
+        for (uri in uris.take(30)) {
+            // only files another app really handed over; never a path into Nirobo's own private files
+            if (uri.scheme != "content" || (uri.authority ?: "").startsWith(packageName)) continue
+            describe(uri)?.let { shared.add(it) }
+        }
+        if (shared.isNotEmpty()) toast("${shared.size} file(s) ready. Choose how to send.")
+    }
+
+    private fun describe(uri: Uri): Offered? {
+        return try {
+            var name = "file"
+            var size = -1L
+            contentResolver.query(uri, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    val s = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (n >= 0) name = c.getString(n) ?: name
+                    if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+                }
+            }
+            if (size < 0) null else Offered(safeName(name), size) { contentResolver.openInputStream(uri) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    // ---------- sharing with any web browser ----------
+
+    private fun addToWeb(f: Offered) {
+        web?.items?.add(WebShare.Item(f.name, f.size, f.open))
+        webFiles?.append(f.name + " is ready to download\n")
+    }
+
+    private fun startWeb() {
+        if (online()) {
+            toast("Turn off mobile data and internet first")
+            return
+        }
+        val pass = NearbyLink.newCode().take(8)
+        val server = WebShare(pass, object : WebShare.Listener {
+            override fun openUpload(name: String, size: Long) = askUpload(safeName(name), size)
+            override fun uploadEnded(name: String, ok: Boolean) {
+                val i = upload ?: return
+                upload = null
+                val saved = ok && finishFile(i)
+                if (!saved) discard(i)
+                runOnUiThread { webFiles?.append((if (saved) "Saved ${i.name} in Downloads" else "${i.name} did not arrive") + "\n") }
+            }
+        })
+        try {
+            server.start(8080)
+        } catch (e: Exception) {
+            toast("Could not start. Close Nirobo fully and try again.")
+            return
+        }
+        web = server
+        page.removeAllViews()
+        val where = myAddresses().split("  or  ").filter { it.isNotEmpty() }.joinToString("\nor ") { "http://$it:8080" }
+        text(
+            "On the other phone or computer: join this phone's hotspot, then open in any web browser:\n" +
+                where.ifEmpty { "(no address: turn the hotspot ON, then stop and start again)" } +
+                "\n\nCode: $pass\n\nThis way is not encrypted. Use it only with people you trust.\n"
+        )
+        val row = LinearLayout(this)
+        page.addView(row)
+        button("Add file", row) { pickFile() }
+        button("Add app", row) { pickApp() }
+        button("Stop sharing") { leave("Sharing stopped.") }
+        webFiles = text("")
+        for (f in shared) addToWeb(f)
+        shared.clear()
+        main.postDelayed(watch, 4000)
+    }
+
+    /** Runs on a server thread and waits for your answer. */
+    private fun askUpload(name: String, size: Long): OutputStream? {
+        synchronized(this) {
+            if (upload != null) return null
+            val answered = java.util.concurrent.CountDownLatch(1)
+            var yes = false
+            runOnUiThread {
+                if (isDestroyed || web == null) answered.countDown()
+                else AlertDialog.Builder(this)
+                    .setTitle("Receive a file?")
+                    .setMessage("$name\n${size / 1024} KB\n\nAccept only if you expect it.")
+                    .setPositiveButton("Accept") { _, _ -> yes = true }
+                    .setNegativeButton("No", null)
+                    .setOnDismissListener { answered.countDown() }
+                    .show()
+            }
+            if (!answered.await(60, java.util.concurrent.TimeUnit.SECONDS) || !yes) return null
+            val i = create("1", name, size) ?: return null
+            upload = i
+            return i.out
+        }
+    }
+
+    private fun create(id: String, name: String, size: Long): Incoming? {
+        val i = Incoming(id, name, size)
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val v = ContentValues()
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1)
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException()
+                i.uri = uri
+                i.out = contentResolver.openOutputStream(uri)
+            } else {
+                val file = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name)
+                i.uri = Uri.fromFile(file)
+                i.out = file.outputStream()
+            }
+            i
+        } catch (e: Exception) {
+            discard(i)
+            null
+        }
     }
 
     private fun text(s: String): TextView {
@@ -186,6 +335,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
             prefs.edit().putString("name", n).apply()
             return n
         }
+        if (shared.isNotEmpty()) text("Ready to send: " + shared.joinToString(", ") { it.name })
+        button("Share with any web browser") { startWeb() }
         button("Host a group") {
             if (online()) toast("Turn off mobile data and internet first")
             else {
@@ -290,7 +441,15 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         button("Send app", row) { pickApp() }
         button("Maths race", row) { if (link?.hosting == true) newQuestion() else answerQuestion() }
 
+        if (shared.isNotEmpty()) button("Send ${shared.size} shared file(s)") {
+            if ((link?.names?.size ?: 0) < 2) toast("Wait until someone joins")
+            else {
+                for (f in shared) offerFile(f.name, f.size, f.open)
+                shared.clear()
+            }
+        }
         button("Leave group") { leave("You left the group.") }
+        main.removeCallbacks(watch)
         main.postDelayed(watch, 4000)
     }
 
@@ -305,6 +464,9 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         main.removeCallbacks(watch)
         link?.close()
         link = null
+        web?.stop()
+        web = null
+        webFiles = null
         for (i in incoming.values) discard(i)
         incoming.clear()
         offered.clear()
@@ -482,9 +644,13 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     }
 
     private fun offerFile(name: String, size: Long, open: () -> InputStream?) {
-        if (link == null) return
+        if (link == null && web == null) return
         if (online()) {
             leave("Turn off internet before sending.")
+            return
+        }
+        if (web != null) {
+            addToWeb(Offered(safeName(name), size, open))
             return
         }
         val id = (++nextId).toString()
@@ -526,22 +692,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
             toast("Wait for the first file from $from to finish, then ask for this one again")
             return
         }
-        val i = Incoming(id, name, size)
-        try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                val v = ContentValues()
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                v.put(MediaStore.MediaColumns.IS_PENDING, 1)
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw java.io.IOException()
-                i.uri = uri
-                i.out = contentResolver.openOutputStream(uri)
-            } else {
-                val file = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), name)
-                i.uri = Uri.fromFile(file)
-                i.out = file.outputStream()
-            }
-        } catch (e: Exception) {
-            discard(i)
+        val i = create(id, name, size)
+        if (i == null) {
             toast("Could not create the file")
             return
         }
@@ -633,12 +785,12 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (link == null) {
+        if (link == null && web == null) {
             finish()
             return
         }
         AlertDialog.Builder(this)
-            .setMessage("Leave the group?")
+            .setMessage("Stop and leave?")
             .setPositiveButton("Leave") { _, _ -> finish() }
             .setNegativeButton("Stay", null)
             .show()
@@ -649,6 +801,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         main.removeCallbacks(watch)
         link?.close()
         link = null
+        web?.stop()
+        web = null
         for (i in incoming.values) discard(i)
         files.shutdownNow()
         speaker.execute { track?.release() }

@@ -172,3 +172,7 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 ## Dec 4 (evening): anonymous count - UNBUILT
 - Cloudflare Worker `nirobo-count` is live and tested by user (KV `COUNT`, secret `PASSWORD`).
 - `UsageCount.kt`: opt-in only (asked on 2nd open), menu item to change; sends random id, model, version, engine to `/ping`. Opt-out deletes. Any privacy page must mention this.
+
+## Dec 4 (night): universal sharing - UNBUILT
+- Nearby is in the Share menu (content URIs only). `WebShare.kt`: plain-http server on 8080 for any browser (code + accept each upload), JVM-tested.
+- Usage count stays opt-in: do not make it silent, default-on-hidden.
