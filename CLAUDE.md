@@ -168,3 +168,7 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - Built INTO the browser (user's choice): `NearbyLink.kt` (hotspot TCP, AES-GCM, JVM-tested) + `NearbyActivity.kt` (chat, hold-to-talk, files/APKs, maths race; refuses when internet is validated). Menu "Nearby (no internet)".
 - Everyday icon is now `drawable__ic_day_normal*.xml`.
 - Not done: Bluetooth / Wi-Fi Direct, GPS range map, background walkie-talkie.
+
+## Dec 4 (evening): anonymous count - UNBUILT
+- Cloudflare Worker `nirobo-count` is live and tested by user (KV `COUNT`, secret `PASSWORD`).
+- `UsageCount.kt`: opt-in only (asked on 2nd open), menu item to change; sends random id, model, version, engine to `/ping`. Opt-out deletes. Any privacy page must mention this.

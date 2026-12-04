@@ -2493,6 +2493,9 @@ open class BrowserActivity : Activity() {
         if (!isPrivate && !isSandbox) item("\uD83D\uDCE1", "Nearby (no internet)", "") {
             startActivity(Intent(this, NearbyActivity::class.java))
         }
+        if (!isPrivate && !isSandbox) item(
+            "\uD83D\uDCCA", "Anonymous count: " + (if (UsageCount.isOn(this)) "On" else "Off"), ""
+        ) { UsageCount.choose(this) }
         if (!isPrivate && !isSandbox) item("\u21BA", "Reopen closed tab", "") { reopenClosedTab() }
         if (!isPrivate) item("\uD83D\uDD76", "New private tab", "") { openPrivate(null) }
         divider()
@@ -3127,6 +3130,17 @@ open class BrowserActivity : Activity() {
 
 /** The normal browser. */
 class MainActivity : BrowserActivity() {
+    override fun onResume() {
+        super.onResume()
+        // only once per start of the screen, and after the opening animation
+        if (!countChecked) {
+            countChecked = true
+            window.decorView.postDelayed({ if (!isDestroyed) UsageCount.askOnce(this) }, 1500)
+        }
+    }
+
+    private var countChecked = false
+
     // changed when you leave the app, so the home screen never jumps while you are using it
     override fun onStop() {
         super.onStop()
