@@ -48,6 +48,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ArrayAdapter
@@ -85,6 +86,7 @@ internal class Tab(val web: WebView) {
     /** The page that opened this tab as a pop-up. */
     var openerUrl: String? = null
     var offeredChrome: Boolean = false
+    var offeredAuth: Boolean = false
     @Volatile var host: String = ""
 }
 
@@ -863,7 +865,25 @@ open class BrowserActivity : Activity() {
                     // go back to the site that asked for the sign-in, not to Google's middle step
                     val from = t.openerUrl ?: t.url
                     val site = if (from.startsWith("https://") && !ChromeWindow.isGoogleSignIn(from)) from else url
-                    view.post { offerChromeWindow(t, site) }
+                    view.post {
+                        offerChromeWindow(
+                            t, site, "Google sign-in",
+                            "Google does not allow sign-in inside Nirobo. Open " + hostOf(site) +
+                                " in a Chrome window and sign in there? You stay signed in only in that " +
+                                "window, and Nirobo's ad blocking does not work in it."
+                        )
+                    }
+                }
+                if (!isPrivate && !isSandbox && url.startsWith("https://")) {
+                    // tells NiroboAuth.needed() if the page tries a fingerprint/security-key sign-in;
+                    // put back after every navigation, since a new page has none of this
+                    view.evaluateJavascript(
+                        "(function(){var c=navigator.credentials;if(!c)return;" +
+                            "['get','create'].forEach(function(m){var o=c[m];if(typeof o!=='function')return;" +
+                            "c[m]=function(){try{NiroboAuth.needed()}catch(e){}return o.apply(c,arguments)}})" +
+                            "})()",
+                        null
+                    )
                 }
                 if (hostOf(url) != t.host) t.icon = null
                 // password manager fills in only on secure pages, never in private or sandbox windows
@@ -1041,6 +1061,23 @@ open class BrowserActivity : Activity() {
 
         // lets the page hand over a blob: file in pieces (needs a secret token, see BlobSaver)
         if (!isSandbox) w.addJavascriptInterface(blobSaver, "NiroboBlob")
+        // a page's own fingerprint/face/security-key sign-in: WebView cannot show that system
+        // prompt, so offer a Chrome window instead, where it works
+        if (!isSandbox) w.addJavascriptInterface(object : Any() {
+            @JavascriptInterface
+            fun needed() {
+                runOnUiThread {
+                    if (!isPrivate && !t.offeredAuth && t === current) {
+                        t.offeredAuth = true
+                        offerChromeWindow(
+                            t, t.url, "Fingerprint sign-in",
+                            "This page wants fingerprint, face or security-key sign-in. Nirobo cannot show " +
+                                "that prompt. Open " + hostOf(t.url) + " in a Chrome window and try there?"
+                        )
+                    }
+                }
+            }
+        }, "NiroboAuth")
         w.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
             if (isSandbox) {
                 toast("Downloads are blocked in the sandbox")
@@ -1667,18 +1704,15 @@ open class BrowserActivity : Activity() {
         }
     }
 
-    private fun offerChromeWindow(t: Tab, site: String) {
+    private fun offerChromeWindow(t: Tab, site: String, title: String, message: String) {
         if (isFinishing || t !== current) {
             t.offeredChrome = false
+            t.offeredAuth = false
             return
         }
         AlertDialog.Builder(this)
-            .setTitle("Google sign-in")
-            .setMessage(
-                "Google does not allow sign-in inside Nirobo. Open " + hostOf(site) +
-                    " in a Chrome window and sign in there? You stay signed in only in that window, " +
-                    "and Nirobo's ad blocking does not work in it."
-            )
+            .setTitle(title)
+            .setMessage(message)
             .setPositiveButton("Open") { _, _ ->
                 if (!ChromeWindow.open(this, site)) toast("Install or update Chrome first")
                 else if (t.openerUrl != null) closeTab(t)

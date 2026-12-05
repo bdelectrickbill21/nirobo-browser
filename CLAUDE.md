@@ -192,3 +192,9 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - Notice has "Turn off"; nothing is sent before the notice is answered; earlier "No" is respected. Do not make it silent.
 
 ## Dec 5: count switch moved from menu to Settings > Privacy and security (user request) - UNBUILT
+
+## Dec 5 (afternoon): fingerprint/WebAuthn sign-in offers Chrome window - UNBUILT
+- WebView cannot show the system fingerprint/face/security-key prompt (navigator.credentials.get/create).
+  Any https page that calls it now triggers the same "open in Chrome window" offer already used for Google
+  sign-in (generalized: offerChromeWindow now takes title+message). Tested against nirobo.pages.dev/admin
+  and /console-admin ("Error connecting to Web Authentication service").
