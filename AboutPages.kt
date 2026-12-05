@@ -1331,6 +1331,7 @@ internal object AboutPages {
 
     private fun version(dark: Boolean): String {
         val body = """
+        <!-- ${Watermark.OWNER} -->
         <h1>Nirobo Browser</h1>
         <p class="sub">Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})</p>
 

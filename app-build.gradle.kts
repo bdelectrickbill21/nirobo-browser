@@ -42,7 +42,12 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Shrinks and renames the code, so a copy is harder to read and reverse. It cannot stop
+            // someone willing to spend real effort (including with AI help); nothing that ships to
+            // a phone can.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("nirobo") ?: signingConfigs.getByName("debug")
         }
     }

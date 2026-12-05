@@ -867,9 +867,12 @@ open class BrowserActivity : Activity() {
                 }
                 if (hostOf(url) != t.host) t.icon = null
                 // password manager fills in only on secure pages, never in private or sandbox windows
+                // AUTO lets whichever password manager the person picked in Android Settings decide for
+                // itself; forcing YES on every https page fought some password managers and broke
+                // their autofill.
                 view.importantForAutofill =
-                    if (url.startsWith("https://") && !isPrivate && !isSandbox) View.IMPORTANT_FOR_AUTOFILL_YES
-                    else View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    if (isPrivate || isSandbox) View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    else View.IMPORTANT_FOR_AUTOFILL_AUTO
                 // our own pages keep the about: name we gave them
                 if (!(t.isAbout && (url.startsWith("data:") || url == "about:blank"))) {
                     t.url = url
