@@ -2173,16 +2173,64 @@ open class BrowserActivity : Activity() {
                 startActivity(Intent.createChooser(send, "Share"))
             }
             add(if (t.reader) "Exit reading mode" else "Open in reading mode") { toggleReader() }
-            if (!isSandbox && t.url.startsWith("https://")) {
-                // sends this page's address to Google Translate
-                add("Translate to English") {
-                    loadInto(t, "https://translate.google.com/translate?sl=auto&tl=en&u=" + URLEncoder.encode(t.url, "UTF-8"))
-                }
-            }
+            add("Summarize page") { summarizePage() }
+            if (!isSandbox && t.url.startsWith("https://")) add("Translate page") { translatePage() }
         }
         AlertDialog.Builder(this)
             .setItems(items.toTypedArray()) { _, which -> acts[which]() }
             .show()
+    }
+
+    /** Google Translate opens the page: Google gets its address, so ask first. */
+    private fun translatePage() {
+        val t = current ?: return
+        if (t.isAbout || !t.url.startsWith("https://")) {
+            toast("Translation works on https web pages")
+            return
+        }
+        val names = arrayOf("বাংলা (Bangla)", "English", "العربية (Arabic)", "हिन्दी (Hindi)", "اردو (Urdu)")
+        val codes = arrayOf("bn", "en", "ar", "hi", "ur")
+        val address = t.url
+        AlertDialog.Builder(this)
+            .setTitle("Translate with Google to:\n(Google will get this page's address)")
+            .setItems(names) { _, n ->
+                loadInto(
+                    t, "https://translate.google.com/translate?sl=auto&tl=" + codes[n] +
+                        "&u=" + URLEncoder.encode(address, "UTF-8")
+                )
+            }
+            .show()
+    }
+
+    /** Main sentences of the page, worked out on the phone. */
+    private fun summarizePage() {
+        val t = current ?: return
+        if (t.isAbout) {
+            toast("Summary works on web pages")
+            return
+        }
+        val js = "(function(){var best=null,len=0;" +
+            "document.querySelectorAll('article,main,[role=main],.entry-content,.article-body').forEach(function(e){" +
+            "var n=(e.innerText||'').length;if(n>len){len=n;best=e}});" +
+            "if(len<400)best=document.body;if(!best)return '';" +
+            "var out=[];best.querySelectorAll('p,li,blockquote').forEach(function(e){" +
+            "if(!e.closest('nav,header,footer,aside'))out.push(e.innerText)});" +
+            "var s=out.join('\\n');if(s.length<400)s=best.innerText||'';return s.slice(0,150000)})()"
+        t.web.evaluateJavascript(js) { raw ->
+            val text = try {
+                org.json.JSONTokener(raw ?: "").nextValue() as? String ?: ""
+            } catch (e: Exception) {
+                ""
+            }
+            val points = Summarizer.summarize(text)
+            if (isDestroyed) return@evaluateJavascript
+            if (points.isEmpty()) toast("Not enough text on this page to summarize")
+            else AlertDialog.Builder(this)
+                .setTitle("Main points")
+                .setMessage(points.joinToString("\n\n") { "\u2022 $it" })
+                .setPositiveButton("Close", null)
+                .show()
+        }
     }
 
     private fun printPage() {
@@ -2518,6 +2566,8 @@ open class BrowserActivity : Activity() {
         }
         if (!isPrivate && !isSandbox) item("\uD83D\uDCCC", "Add to Home screen", "") { addToHomeScreen(t) }
         item("\uD83D\uDD0D", "Find in page", "") { openFind() }
+        if (!t.isAbout) item("\uD83D\uDCDD", "Summarize page", "") { summarizePage() }
+        if (!isSandbox && !t.isAbout) item("\uD83C\uDF10", "Translate page", "") { translatePage() }
         item("\uD83D\uDCD6", if (t.reader) "Exit reading mode" else "Show reading mode", "") { toggleReader() }
         item("\uD83D\uDDA5", "Desktop site", if (t.desktop) "\u2611" else "\u2610") { toggleDesktop() }
         if (!isSandbox) {

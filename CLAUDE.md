@@ -176,3 +176,8 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 ## Dec 4 (night): universal sharing - UNBUILT
 - Nearby is in the Share menu (content URIs only). `WebShare.kt`: plain-http server on 8080 for any browser (code + accept each upload), JVM-tested.
 - Usage count stays opt-in: do not make it silent, default-on-hidden.
+
+## Dec 5: summarize, translate, Bluetooth/other-app send - UNBUILT
+- `Summarizer.kt` (on-device, picks sentences). Translate = Google Translate by URL, asks first.
+- Nearby: send via system Share (Bluetooth etc.) when offline; "Open received files". Other apps' private protocols (SHAREit...) cannot be received.
+- User's phone shows no hotspot address; guests must turn own hotspot off.

@@ -1,5 +1,8 @@
 package org.nirobo.browser
 
+import android.content.ComponentName
+import android.content.ClipData
+import android.app.DownloadManager
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -303,7 +306,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         return try {
             NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
                 .flatMap { it.inetAddresses.toList() }
-                .filter { it.isSiteLocalAddress && it.address.size == 4 }
+                .filter { it.address.size == 4 && !it.isLoopbackAddress && !it.isLinkLocalAddress }
                 .joinToString("  or  ") { it.hostAddress ?: "" }
         } catch (e: Exception) {
             ""
@@ -324,7 +327,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         text(
             "1. Everyone turns mobile data OFF.\n" +
                 "2. One phone turns its hotspot ON and taps Host.\n" +
-                "3. The others join that hotspot, type the host's code and tap Join.\n"
+                "3. The others turn their own hotspot OFF, connect Wi-Fi to that hotspot,\n" +
+                "    type the host's code and tap Join.\n"
         )
         val prefs = getSharedPreferences("nearby", Context.MODE_PRIVATE)
         val name = field("Your name", prefs.getString("name", "") ?: "")
@@ -337,6 +341,17 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         }
         if (shared.isNotEmpty()) text("Ready to send: " + shared.joinToString(", ") { it.name })
         button("Share with any web browser") { startWeb() }
+        button("Send by Bluetooth or another app") {
+            if (online()) toast("Turn off mobile data and internet first")
+            else pickForOtherApp()
+        }
+        button("Open received files") {
+            try {
+                startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
+            } catch (e: Exception) {
+                toast("Open your Files app and look in Download or Bluetooth")
+            }
+        }
         button("Host a group") {
             if (online()) toast("Turn off mobile data and internet first")
             else {
@@ -372,7 +387,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
                             }
                         }
                     } catch (e: Exception) {
-                        runOnUiThread { toast("Could not join. Check the hotspot, code and address.") }
+                        runOnUiThread { toast("Could not join. Turn YOUR hotspot off, connect Wi-Fi to the host's hotspot, then try again.") }
                     }
                 }.start()
             }
@@ -385,7 +400,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     private fun statusText(l: NearbyLink): String {
         val who = "In the group (${l.names.size}): ${l.names.joinToString(", ")}"
         if (l.hosting) {
-            return "Code: $code\nAddress: ${myAddresses()}\n$who\n" +
+            return "Code: $code\nAddress: ${myAddresses().ifEmpty { "(hidden by this phone - others get it filled in)" }}\n$who\n" +
                 "Range is your hotspot's: very roughly 10-30 m indoors."
         }
         val rssi = wifi().connectionInfo?.rssi ?: -127
@@ -596,6 +611,46 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
 
     // ---------- files and apps ----------
 
+    private fun pickForOtherApp() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "*/*"
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        try {
+            startActivityForResult(i, 3)
+        } catch (e: Exception) {
+            toast("No file picker on this phone")
+        }
+    }
+
+    /** Hands the chosen files to Android's own Share screen (Bluetooth, SHAREit, ...). */
+    private fun sendWithOtherApp(data: Intent?) {
+        val uris = ArrayList<Uri>()
+        val clip = data?.clipData
+        if (clip != null) for (n in 0 until clip.itemCount) clip.getItemAt(n).uri?.let { uris.add(it) }
+        else data?.data?.let { uris.add(it) }
+        if (uris.isEmpty()) return
+        if (online()) {
+            toast("Turn off internet before sending")
+            return
+        }
+        val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+        send.type = if (uris.size == 1) contentResolver.getType(uris[0]) ?: "*/*" else "*/*"
+        if (uris.size == 1) send.putExtra(Intent.EXTRA_STREAM, uris[0])
+        else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        val allowed = ClipData.newRawUri("files", uris[0])
+        for (u in uris.drop(1)) allowed.addItem(ClipData.Item(u))
+        send.clipData = allowed
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val chooser = Intent.createChooser(send, "Send with")
+        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, NearbyActivity::class.java)))
+        try {
+            startActivity(chooser)
+        } catch (e: Exception) {
+            toast("No app on this phone can send that")
+        }
+    }
+
     private fun pickFile() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
         i.addCategory(Intent.CATEGORY_OPENABLE)
@@ -609,6 +664,10 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 3) {
+            if (resultCode == RESULT_OK) sendWithOtherApp(data)
+            return
+        }
         val uri = data?.data ?: return
         if (requestCode != 2 || resultCode != RESULT_OK) return
         var name = "file"
