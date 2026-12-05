@@ -190,3 +190,5 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 
 ## Dec 5: count is now default ON with a first-run notice (user's request) - UNBUILT
 - Notice has "Turn off"; nothing is sent before the notice is answered; earlier "No" is respected. Do not make it silent.
+
+## Dec 5: count switch moved from menu to Settings > Privacy and security (user request) - UNBUILT

@@ -953,6 +953,7 @@ internal object AboutPages {
             <div class="si"><div class="t"><b>Block cookie pop-ups</b></div><div class="sw" id="sw-cookie" onclick="tog('cookie')"><i></i></div></div>
             <div class="si"><div class="t"><b>Block screen mirroring &amp; screenshots</b><span>Casting and recording show black</span></div><div class="sw" id="sw-secure" onclick="tog('secure')"><i></i></div></div>
             <div class="si"><div class="t"><b>Allow sign-in cookies (third-party)</b><span>Turn on if a work or school email will not stay signed in</span></div><div class="sw" id="sw-third" onclick="tog('third')"><i></i></div></div>
+            <div class="si"><div class="t"><b>Anonymous count</b><span>Phone model, app version, search engine and a random number</span></div><div class="sw" id="sw-count" onclick="tog('count')"><i></i></div></div>
           </div>
           <div class="sg">
             <div class="si" onclick="if(confirm('Clear cookies, cache and history?'))clr('all')"><div class="t"><b>Clear browsing data</b><span>Cookies, cache and history</span></div></div>
@@ -1094,7 +1095,7 @@ internal object AboutPages {
           g('s-acc').textContent=S.textZoom+'% text';
           g('s-ver').textContent='Version '+S.version;
           dots('engine',eng);dots('bar',S.barBottom?'bottom':'top');
-          sw('shield',S.shield);sw('cookie',S.cookie);sw('secure',S.secure);sw('autoupdate',S.autoupdate);sw('third',S.third);
+          sw('shield',S.shield);sw('cookie',S.cookie);sw('secure',S.secure);sw('autoupdate',S.autoupdate);sw('third',S.third);sw('count',S.count);
           g('theme').value=S.theme;g('rsize').value=S.readerSize;
           g('zoom').value=S.textZoom;g('zlabel').textContent=S.textZoom+'%';
           if(document.activeElement!==g('home-in'))g('home-in').value=S.homeUrl;
@@ -1885,6 +1886,7 @@ internal class Bridge(
         o.put("autoupdate", store.autoUpdate)
         o.put("barBottom", store.barBottom)
         o.put("third", store.thirdCookies)
+        o.put("count", UsageCount.isOn(act))
         o.put("blockedHosts", act.blocklistSize())
         o.put("adPatterns", store.adPatterns)
         o.put("adHide", store.adHide)
@@ -2106,6 +2108,7 @@ internal class Bridge(
             "localnet" -> store.localShield = !store.localShield
             "dangerfile" -> store.dangerFiles = !store.dangerFiles
             "autoupdate" -> store.autoUpdate = !store.autoUpdate
+            "count" -> UsageCount.toggle(act)
             "third" -> {
                 store.thirdCookies = !store.thirdCookies
                 act.runOnUiThread { act.applyCookiePolicy() }

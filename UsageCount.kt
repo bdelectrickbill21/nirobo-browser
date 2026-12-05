@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.os.Build
-import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -12,7 +11,7 @@ import java.util.UUID
 
 /**
  * The anonymous count. It is on by default, but the user is told on screen before anything is sent
- * and can turn it off there or later in the menu. Never make it silent or hide the switch.
+ * and can turn it off there or later in Settings, Privacy and security. Never make it silent or hide the switch.
  * What is sent: a random number made on this phone, the phone model, the app version and the chosen
  * search engine. Never searches, websites, history or names.
  */
@@ -38,25 +37,16 @@ internal object UsageCount {
         if (act.isFinishing) return
         AlertDialog.Builder(act)
             .setTitle("Anonymous count is on")
-            .setMessage("$WHAT_IS_SENT\n\nYou can turn it off now, or any time in the menu.")
+            .setMessage("$WHAT_IS_SENT\n\nYou can turn it off now, or any time in Settings, Privacy and security.")
             .setCancelable(false)
             .setPositiveButton("OK") { _, _ -> start(act) }
             .setNegativeButton("Turn off") { _, _ -> stop(act) }
             .show()
     }
 
-    /** From the menu, to change your mind. */
-    fun choose(act: Activity) {
-        if (act.isFinishing) return
-        AlertDialog.Builder(act)
-            .setTitle("Anonymous count")
-            .setMessage(WHAT_IS_SENT)
-            .setPositiveButton(if (isOn(act)) "Keep on" else "Turn on") { _, _ ->
-                start(act)
-                Toast.makeText(act, "The count is on.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Turn off") { _, _ -> stop(act) }
-            .show()
+    /** The switch in Settings, Privacy and security. */
+    fun toggle(ctx: Context) {
+        if (isOn(ctx)) stop(ctx) else start(ctx)
     }
 
     private fun start(ctx: Context) {

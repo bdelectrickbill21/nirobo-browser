@@ -2606,9 +2606,6 @@ open class BrowserActivity : Activity() {
         if (!isPrivate && !isSandbox) item("\uD83D\uDCE1", "Nearby (no internet)", "") {
             startActivity(Intent(this, NearbyActivity::class.java))
         }
-        if (!isPrivate && !isSandbox) item(
-            "\uD83D\uDCCA", "Anonymous count: " + (if (UsageCount.isOn(this)) "On" else "Off"), ""
-        ) { UsageCount.choose(this) }
         if (!isPrivate && !isSandbox) item("\u21BA", "Reopen closed tab", "") { reopenClosedTab() }
         if (!isPrivate) item("\uD83D\uDD76", "New private tab", "") { openPrivate(null) }
         divider()
