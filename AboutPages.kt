@@ -2061,8 +2061,12 @@ internal class Bridge(
         when (key) {
             "theme" -> store.theme = value.toIntOrNull() ?: 0
             "readerSize" -> store.readerSize = (value.toIntOrNull() ?: 18).coerceIn(14, 26)
-            "engine" -> store.searchUrl =
-                (AboutPages.ENGINES.firstOrNull { it.first == value } ?: AboutPages.ENGINES[0]).third
+            "engine" -> {
+                store.searchUrl =
+                    (AboutPages.ENGINES.firstOrNull { it.first == value } ?: AboutPages.ENGINES[0]).third
+                // does nothing unless the person agreed to the count
+                act.runOnUiThread { UsageCount.sendIfDue(act) }
+            }
             "bar" -> {
                 store.barBottom = value == "bottom"
                 act.runOnUiThread { act.applyBarPosition() }

@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!-- keeps Nirobo's own downloader running while the browser is in the background -->
     <!-- asked only when a website wants them AND the person taps Allow in Nirobo's own prompt -->
+    <!-- Nearby: send a file to a phone you already paired -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -27,6 +30,10 @@
     <!-- Without this, Android 11 and newer hides "Search", "Translate" and "Share" from the
          text-selection menu, and the browser cannot see which apps can open a link. -->
     <queries>
+        <!-- lets "Listen" use the phone's reading voice -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- lets "Send app" list the apps that have an icon -->
         <intent>
             <action android:name="android.intent.action.MAIN" />

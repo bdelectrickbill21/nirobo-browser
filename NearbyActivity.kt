@@ -1,7 +1,5 @@
 package org.nirobo.browser
 
-import android.content.ComponentName
-import android.content.ClipData
 import android.app.DownloadManager
 import android.Manifest
 import android.annotation.SuppressLint
@@ -22,6 +20,10 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.os.CountDownTimer
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -60,9 +62,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     private val accept = 31
     private val chunk = 32
     private val end = 33
-    private val question = 40
-    private val answer = 41
-    private val result = 42
+    private val quizStart = 43
+    private val quizScore = 44
     private val rate = 16000
 
     private var link: NearbyLink? = null
@@ -90,11 +91,11 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     private val incoming = java.util.concurrent.ConcurrentHashMap<String, Incoming>()
     private var nextId = 0
 
-    private var questionId = 0
-    private var solution = 0
-    private var solved = true
-    private var asked = ""
-    private val scores = LinkedHashMap<String, Int>()
+    private var quizId = ""
+    private var quizTimer: CountDownTimer? = null
+    private var quizDialog: AlertDialog? = null
+    private var rankDialog: AlertDialog? = null
+    private val scores = LinkedHashMap<String, QuizRound.Score>()
 
     private val watch = object : Runnable {
         override fun run() {
@@ -341,7 +342,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         }
         if (shared.isNotEmpty()) text("Ready to send: " + shared.joinToString(", ") { it.name })
         button("Share with any web browser") { startWeb() }
-        button("Send by Bluetooth or another app") {
+        button("Send by Bluetooth") {
             if (online()) toast("Turn off mobile data and internet first")
             else pickForOtherApp()
         }
@@ -454,7 +455,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         page.addView(row)
         button("Send file", row) { pickFile() }
         button("Send app", row) { pickApp() }
-        button("Maths race", row) { if (link?.hosting == true) newQuestion() else answerQuestion() }
+        button("Maths quiz", row) { chooseQuiz() }
 
         if (shared.isNotEmpty()) button("Send ${shared.size} shared file(s)") {
             if ((link?.names?.size ?: 0) < 2) toast("Wait until someone joins")
@@ -475,6 +476,9 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     }
 
     private fun leave(why: String) {
+        stopQuiz()
+        rankDialog?.dismiss()
+        stopBluetooth()
         talking = false
         main.removeCallbacks(watch)
         link?.close()
@@ -542,13 +546,15 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
                     .show()
             }
             accept -> sendFile(from, s)
-            question -> {
-                questionId = parts[0].toIntOrNull() ?: return
-                asked = parts.getOrNull(1) ?: return
-                say("Question: $asked = ?   (tap Maths race to answer)")
+            quizStart -> invited(from, parts)
+            quizScore -> {
+                if (parts[0] != quizId) return
+                val correct = parts.getOrNull(1)?.toIntOrNull() ?: return
+                val answered = parts.getOrNull(2)?.toIntOrNull() ?: return
+                scores[from] = QuizRound.Score(from, correct, answered)
+                say("$from finished: $correct correct")
+                if (rankDialog?.isShowing == true) showRanking()
             }
-            answer -> judge(from, parts[0].toIntOrNull(), parts.getOrNull(1)?.toIntOrNull())
-            result -> say(s)
         }
     }
 
@@ -623,32 +629,105 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         }
     }
 
-    /** Hands the chosen files to Android's own Share screen (Bluetooth, SHAREit, ...). */
-    private fun sendWithOtherApp(data: Intent?) {
+    private var bluetooth: BluetoothSocket? = null
+
+    private fun mayUseBluetooth(): Boolean {
+        if (Build.VERSION.SDK_INT < 31 ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        ) return true
+        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4)
+        return false
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun chooseBluetoothPhone(data: Intent?) {
         val uris = ArrayList<Uri>()
         val clip = data?.clipData
         if (clip != null) for (n in 0 until clip.itemCount) clip.getItemAt(n).uri?.let { uris.add(it) }
         else data?.data?.let { uris.add(it) }
-        if (uris.isEmpty()) return
+        val picked = ArrayList<Offered>()
+        for (u in uris) describe(u)?.let { picked.add(it) }
+        if (picked.isEmpty()) {
+            toast("These files cannot be sent")
+            return
+        }
+        if (!mayUseBluetooth()) {
+            toast("Allow Nearby devices, then tap Send by Bluetooth again")
+            return
+        }
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (adapter == null || !adapter.isEnabled) {
+            toast("Turn Bluetooth ON, then try again")
+            return
+        }
+        val phones = adapter.bondedDevices.toList()
+        if (phones.isEmpty()) {
+            toast("First pair the other phone once in your phone's Bluetooth settings")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Send to which paired phone?")
+            .setItems(phones.map { it.name ?: it.address }.toTypedArray()) { _, n -> pushTo(phones[n], picked) }
+            .show()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun pushTo(phone: BluetoothDevice, list: List<Offered>) {
         if (online()) {
             toast("Turn off internet before sending")
             return
         }
-        val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
-        send.type = if (uris.size == 1) contentResolver.getType(uris[0]) ?: "*/*" else "*/*"
-        if (uris.size == 1) send.putExtra(Intent.EXTRA_STREAM, uris[0])
-        else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-        val allowed = ClipData.newRawUri("files", uris[0])
-        for (u in uris.drop(1)) allowed.addItem(ClipData.Item(u))
-        send.clipData = allowed
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val chooser = Intent.createChooser(send, "Send with")
-        chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, NearbyActivity::class.java)))
-        try {
-            startActivity(chooser)
-        } catch (e: Exception) {
-            toast("No app on this phone can send that")
-        }
+        stopBluetooth()
+        val progress = AlertDialog.Builder(this)
+            .setTitle("Bluetooth")
+            .setMessage("Connecting. The other phone must tap Accept.")
+            .setCancelable(false)
+            .setNegativeButton("Cancel") { _, _ -> stopBluetooth() }
+            .show()
+        Thread {
+            var sent = 0
+            var socket: BluetoothSocket? = null
+            try {
+                // 0x1105 is the standard "Object Push" service every phone has
+                val s = phone.createRfcommSocketToServiceRecord(
+                    java.util.UUID.fromString("00001105-0000-1000-8000-00805f9b34fb")
+                )
+                socket = s
+                bluetooth = s
+                s.connect()
+                val push = ObexPush(s.inputStream, s.outputStream)
+                push.connect()
+                for (f in list) {
+                    var shown = -1L
+                    val input = f.open() ?: continue
+                    input.use {
+                        push.put(f.name, f.size, it) { done ->
+                            val percent = done * 100 / maxOf(f.size, 1L)
+                            if (percent != shown) {
+                                shown = percent
+                                runOnUiThread { progress.setMessage("${f.name}: $percent%") }
+                            }
+                        }
+                    }
+                    sent++
+                }
+                push.disconnect()
+            } catch (e: Exception) {
+            } finally {
+                try { socket?.close() } catch (e: Exception) { }
+            }
+            runOnUiThread {
+                if (!isDestroyed) {
+                    progress.dismiss()
+                    toast(if (sent == list.size) "Sent by Bluetooth" else "Sent $sent of ${list.size}. Keep both phones close and tap Accept.")
+                }
+            }
+        }.start()
+    }
+
+    private fun stopBluetooth() {
+        try { bluetooth?.close() } catch (e: Exception) { }
+        bluetooth = null
     }
 
     private fun pickFile() {
@@ -665,7 +744,7 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 3) {
-            if (resultCode == RESULT_OK) sendWithOtherApp(data)
+            if (resultCode == RESULT_OK) chooseBluetoothPhone(data)
             return
         }
         val uri = data?.data ?: return
@@ -785,54 +864,120 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
         }
     }
 
-    // ---------- maths race: the host is the referee, the guests play ----------
+    // ---------- maths quiz: everyone gets the same questions and the same time ----------
 
-    private fun newQuestion() {
-        val a = (12..99).random()
-        val b = (3..12).random()
-        val kind = (0..2).random()
-        asked = when (kind) {
-            0 -> "$a + $b"
-            1 -> "$a - $b"
-            else -> "$a × $b"
-        }
-        solution = when (kind) {
-            0 -> a + b
-            1 -> a - b
-            else -> a * b
-        }
-        solved = false
-        questionId++
-        link?.send(question, "", "$questionId\n$asked".toByteArray())
-        say("You asked: $asked = $solution")
-    }
-
-    private fun answerQuestion() {
-        if (asked.isEmpty()) {
-            toast("Wait for the host to ask a question")
+    private fun chooseQuiz() {
+        if ((link?.names?.size ?: 0) < 2) {
+            toast("Wait until someone joins")
             return
         }
-        val box = EditText(this)
-        box.inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
-        val id = questionId
+        if (quizTimer != null) return
+        val minutes = intArrayOf(1, 2, 3, 5)
         AlertDialog.Builder(this)
-            .setTitle("$asked = ?")
-            .setView(box)
-            .setPositiveButton("Send") { _, _ ->
-                // only the host sees your answer
-                link?.let { it.send(answer, it.names.firstOrNull() ?: "", "$id\n${box.text}".toByteArray()) }
+            .setTitle("Quiz time?")
+            .setItems(minutes.map { "$it minute" + if (it > 1) "s" else "" }.toTypedArray()) { _, n ->
+                val seed = java.security.SecureRandom().nextLong()
+                val seconds = minutes[n] * 60
+                link?.send(quizStart, "", "$seed\n$seconds".toByteArray())
+                playQuiz(seed, seconds)
             }
             .show()
     }
 
-    private fun judge(from: String, id: Int?, value: Int?) {
-        if (link?.hosting != true || solved || id != questionId || value != solution) return
-        solved = true
-        scores[from] = (scores[from] ?: 0) + 1
-        val table = scores.entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value}" }
-        val news = "$from solved $asked = $solution first. Scores: $table"
-        link?.send(result, "", news.toByteArray())
-        say(news)
+    private fun invited(from: String, parts: List<String>) {
+        val seed = parts[0].toLongOrNull() ?: return
+        val seconds = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(30, 600) ?: return
+        if (quizTimer != null) return
+        AlertDialog.Builder(this)
+            .setTitle("$from started a maths quiz")
+            .setMessage("Time: ${seconds / 60} minute(s). Your time starts when you tap Start.")
+            .setPositiveButton("Start") { _, _ -> if (link != null && quizTimer == null) playQuiz(seed, seconds) }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun playQuiz(seed: Long, seconds: Int) {
+        rankDialog?.dismiss()
+        if (quizId != seed.toString()) scores.clear()
+        quizId = seed.toString()
+        val round = QuizRound(seed)
+        var correct = 0
+        var answered = 0
+        var now = round.next()
+
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        box.setPadding(pad, pad, pad, pad)
+        val ask = TextView(this)
+        ask.textSize = 30f
+        ask.gravity = android.view.Gravity.CENTER
+        box.addView(ask)
+        val tally = TextView(this)
+        tally.gravity = android.view.Gravity.CENTER
+        val choices = List(4) { Button(this) }
+        fun show() {
+            ask.text = now.text + " = ?"
+            choices.forEachIndexed { n, b -> b.text = now.options[n].toString() }
+            tally.text = "Correct: $correct of $answered"
+        }
+        choices.forEachIndexed { n, b ->
+            b.textSize = 22f
+            b.setOnClickListener {
+                answered++
+                if (n == now.right) correct++
+                now = round.next()
+                show()
+            }
+            box.addView(b, LinearLayout.LayoutParams(-1, -2))
+        }
+        box.addView(tally)
+        show()
+        val scroll = ScrollView(this)
+        scroll.addView(box)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Time left")
+            .setView(scroll)
+            .setCancelable(false)
+            .setNegativeButton("Give up") { _, _ -> stopQuiz() }
+            .show()
+        quizDialog = dialog
+        quizTimer = object : CountDownTimer(seconds * 1000L, 500) {
+            override fun onTick(millisUntilFinished: Long) {
+                val s = (millisUntilFinished + 999) / 1000
+                dialog.setTitle("Time left " + s / 60 + ":" + (s % 60).toString().padStart(2, '0'))
+            }
+
+            override fun onFinish() {
+                stopQuiz()
+                val me = link?.me ?: return
+                scores[me] = QuizRound.Score("$me (you)", correct, answered)
+                link?.send(quizScore, "", "$quizId\n$correct\n$answered".toByteArray())
+                showRanking()
+            }
+        }.start()
+    }
+
+    private fun showRanking() {
+        if (isFinishing || isDestroyed) return
+        rankDialog?.dismiss()
+        val waiting = (link?.names?.size ?: 0) - scores.size
+        rankDialog = AlertDialog.Builder(this)
+            .setTitle("Ranking")
+            .setMessage(
+                QuizRound.ranking(scores.values) +
+                    if (waiting > 0) "\n\nWaiting for $waiting more (or they did not play)" else ""
+            )
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun stopQuiz() {
+        quizTimer?.cancel()
+        quizTimer = null
+        quizDialog?.dismiss()
+        quizDialog = null
     }
 
     // ---------- leaving ----------
@@ -856,6 +1001,8 @@ class NearbyActivity : Activity(), NearbyLink.Listener {
     }
 
     override fun onDestroy() {
+        stopQuiz()
+        stopBluetooth()
         talking = false
         main.removeCallbacks(watch)
         link?.close()

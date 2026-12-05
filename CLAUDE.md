@@ -181,3 +181,12 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - `Summarizer.kt` (on-device, picks sentences). Translate = Google Translate by URL, asks first.
 - Nearby: send via system Share (Bluetooth etc.) when offline; "Open received files". Other apps' private protocols (SHAREit...) cannot be received.
 - User's phone shows no hotspot address; guests must turn own hotspot off.
+
+## Dec 5 (noon) - UNBUILT
+- Count: engine now sent as soon as it is changed (was only on a fresh app start).
+- Nearby maths race replaced by timed MCQ quiz with ranking (`QuizRound.kt`); both phones need the update.
+- "Send by Bluetooth" is now inside Nirobo (`ObexPush.kt`, Object Push to paired phones), untested on hardware. Receiving Bluetooth is done by Android itself; apps cannot take it over.
+- Summary box has Listen (phone's voice) and Translate (Google).
+
+## Dec 5: count is now default ON with a first-run notice (user's request) - UNBUILT
+- Notice has "Turn off"; nothing is sent before the notice is answered; earlier "No" is respected. Do not make it silent.

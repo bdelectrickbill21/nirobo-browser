@@ -2,6 +2,8 @@ package org.nirobo.browser
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import java.util.Locale
+import android.speech.tts.TextToSpeech
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.ClipData
@@ -2225,12 +2227,75 @@ open class BrowserActivity : Activity() {
             val points = Summarizer.summarize(text)
             if (isDestroyed) return@evaluateJavascript
             if (points.isEmpty()) toast("Not enough text on this page to summarize")
-            else AlertDialog.Builder(this)
-                .setTitle("Main points")
-                .setMessage(points.joinToString("\n\n") { "\u2022 $it" })
-                .setPositiveButton("Close", null)
-                .show()
+            else showSummary(points)
         }
+    }
+
+    private var voice: TextToSpeech? = null
+
+    private fun showSummary(points: List<String>) {
+        stopVoice()
+        val box = AlertDialog.Builder(this)
+            .setTitle("Main points")
+            .setMessage(points.joinToString("\n\n") { "• $it" })
+            .setNeutralButton("Listen", null)
+            .setPositiveButton("Translate") { _, _ -> translateText(points.joinToString("\n")) }
+            .setNegativeButton("Close", null)
+            .setOnDismissListener { stopVoice() }
+            .show()
+        // set after showing, so that Listen does not close the box
+        val listen = box.getButton(AlertDialog.BUTTON_NEUTRAL)
+        listen.setOnClickListener {
+            if (voice != null) {
+                stopVoice()
+                listen.text = "Listen"
+            } else {
+                listen.text = "Stop"
+                readAloud(points)
+            }
+        }
+    }
+
+    private fun readAloud(lines: List<String>) {
+        val all = lines.joinToString(" ")
+        val language = when {
+            all.count { it in 'ঀ'..'৿' } > all.length / 4 -> Locale("bn", "BD")
+            all.count { it in '؀'..'ۿ' } > all.length / 4 -> Locale("ar")
+            all.count { it in 'ऀ'..'ॿ' } > all.length / 4 -> Locale("hi", "IN")
+            else -> Locale.US
+        }
+        voice = TextToSpeech(applicationContext) { status ->
+            runOnUiThread {
+                val v = voice
+                if (v != null) {
+                    if (status != TextToSpeech.SUCCESS) toast("This phone has no reading voice")
+                    else if (v.setLanguage(language) < TextToSpeech.LANG_AVAILABLE)
+                        toast("No ${language.displayLanguage} voice. Add it in phone Settings, Text-to-speech.")
+                    else lines.forEachIndexed { n, line -> v.speak(line.take(3900), TextToSpeech.QUEUE_ADD, null, "line$n") }
+                }
+            }
+        }
+    }
+
+    private fun stopVoice() {
+        voice?.stop()
+        voice?.shutdown()
+        voice = null
+    }
+
+    /** Opens Google Translate with the summary; its speaker button can read the translation. */
+    private fun translateText(text: String) {
+        val names = arrayOf("বাংলা (Bangla)", "English", "العربية (Arabic)", "हिन्दी (Hindi)", "اردو (Urdu)")
+        val codes = arrayOf("bn", "en", "ar", "hi", "ur")
+        AlertDialog.Builder(this)
+            .setTitle("Translate with Google to:\n(Google will get this summary)")
+            .setItems(names) { _, n ->
+                newTab(
+                    "https://translate.google.com/?sl=auto&op=translate&tl=" + codes[n] +
+                        "&text=" + URLEncoder.encode(text.take(1500), "UTF-8"), false
+                )
+            }
+            .show()
     }
 
     private fun printPage() {

@@ -11,9 +11,10 @@ import java.net.URL
 import java.util.UUID
 
 /**
- * The anonymous count. Nothing is sent unless the user taps Yes. What is sent: a random number made
- * on this phone, the phone model, the app version and the chosen search engine. Never searches,
- * websites, history or names.
+ * The anonymous count. It is on by default, but the user is told on screen before anything is sent
+ * and can turn it off there or later in the menu. Never make it silent or hide the switch.
+ * What is sent: a random number made on this phone, the phone model, the app version and the chosen
+ * search engine. Never searches, websites, history or names.
  */
 internal object UsageCount {
     private const val ADDRESS = "https://nirobo-count.infinitealphas0602.workers.dev/ping"
@@ -23,35 +24,44 @@ internal object UsageCount {
 
     fun isOn(ctx: Context): Boolean = prefs(ctx).getBoolean("on", false)
 
-    /** Asks once, the second time the app is opened or later. */
+    private const val WHAT_IS_SENT =
+        "Nirobo counts its users: your phone model, app version and chosen search engine, with a random " +
+            "number so your phone is counted once.\n\nNever your name, searches or websites."
+
+    /** On app start: the first time, tells the user; after that, sends if the count is on. */
     fun askOnce(act: Activity) {
-        val p = prefs(act)
-        if (p.getBoolean("asked", false)) {
+        // someone who already answered keeps their answer, including "No"
+        if (prefs(act).getBoolean("asked", false)) {
             sendIfDue(act)
             return
         }
-        val opens = p.getInt("opens", 0) + 1
-        p.edit().putInt("opens", opens).apply()
-        if (opens >= 2) choose(act)
+        if (act.isFinishing) return
+        AlertDialog.Builder(act)
+            .setTitle("Anonymous count is on")
+            .setMessage("$WHAT_IS_SENT\n\nYou can turn it off now, or any time in the menu.")
+            .setCancelable(false)
+            .setPositiveButton("OK") { _, _ -> start(act) }
+            .setNegativeButton("Turn off") { _, _ -> stop(act) }
+            .show()
     }
 
-    /** The question; also used by the menu to change your mind. */
+    /** From the menu, to change your mind. */
     fun choose(act: Activity) {
         if (act.isFinishing) return
         AlertDialog.Builder(act)
-            .setTitle("Help improve Nirobo?")
-            .setMessage(
-                "Share your phone model, app version and chosen search engine, with a random number so " +
-                    "your phone is counted once?\n\nNever your name, searches or websites. " +
-                    "You can change this any time in the menu."
-            )
-            .setPositiveButton("Yes, share") { _, _ ->
-                prefs(act).edit().putBoolean("asked", true).putBoolean("on", true).remove("last").apply()
-                sendIfDue(act)
-                Toast.makeText(act, "Thank you. Sharing is on.", Toast.LENGTH_SHORT).show()
+            .setTitle("Anonymous count")
+            .setMessage(WHAT_IS_SENT)
+            .setPositiveButton(if (isOn(act)) "Keep on" else "Turn on") { _, _ ->
+                start(act)
+                Toast.makeText(act, "The count is on.", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("No") { _, _ -> stop(act) }
+            .setNegativeButton("Turn off") { _, _ -> stop(act) }
             .show()
+    }
+
+    private fun start(ctx: Context) {
+        prefs(ctx).edit().putBoolean("asked", true).putBoolean("on", true).remove("last").apply()
+        sendIfDue(ctx)
     }
 
     private fun stop(ctx: Context) {
@@ -64,7 +74,8 @@ internal object UsageCount {
         }
     }
 
-    private fun sendIfDue(ctx: Context) {
+    /** Also called when the search engine is changed, so the count stays true. */
+    fun sendIfDue(ctx: Context) {
         val p = prefs(ctx)
         if (!isOn(ctx)) {
             if (p.contains("id")) stop(ctx)
