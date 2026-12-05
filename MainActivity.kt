@@ -151,6 +151,7 @@ open class BrowserActivity : Activity() {
 
     private lateinit var root: FrameLayout
     private lateinit var page: LinearLayout
+    private var adBar: FrameLayout? = null
     private lateinit var holder: FrameLayout
     private lateinit var addr: EditText
     private lateinit var shield: TextView
@@ -699,12 +700,71 @@ open class BrowserActivity : Activity() {
 
         button("MENU") { showMenu() }
 
+        setupAds()
+        applyBarPosition()
         applyBarPosition()
         root.addView(page, FrameLayout.LayoutParams(match, match))
 
         buildSwitcher()
 
         setContentView(root)
+    }
+
+    /**
+     * One thin, closeable strip just above the toolbar. Never in private tabs, never in the
+     * sandbox profile, never unless "Support ads" is on in Settings. Closing it hides it for the
+     * rest of this time the app is open; turning the setting off stops it for good.
+     */
+    private fun setupAds() {
+        if (isPrivate || isSandbox || !store.showAds) return
+        Ads.start(this) {
+            if (isFinishing || isDestroyed) return@start
+            try {
+                val banner = net.kidoz.ads.banner.KidozBannerView(this)
+                banner.setBannerPosition(net.kidoz.ads.banner.KidozBannerView.Position.BOTTOM_CENTER)
+                banner.setAutoShow(false)
+
+                val strip = FrameLayout(this)
+                strip.setBackgroundColor(Color.parseColor(if (dvd) "#0B1512" else "#EDEDED"))
+                strip.addView(banner, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+                val tag = label("AD", 9f, Color.parseColor("#888888"))
+                tag.setPadding(dp(5), dp(1), dp(5), dp(1))
+                val tagLp = FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.START)
+                tagLp.leftMargin = dp(4); tagLp.topMargin = dp(2)
+                strip.addView(tag, tagLp)
+
+                val close = label("✕", 14f, Color.parseColor("#888888"))
+                close.setPadding(dp(10), dp(6), dp(10), dp(6))
+                close.setOnClickListener {
+                    try { banner.close() } catch (e: Throwable) { }
+                    adBar?.visibility = View.GONE
+                    store.showAds = false
+                }
+                strip.addView(close, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END))
+
+                strip.visibility = View.GONE
+                banner.setBannerCallback(object : net.kidoz.ads.banner.KidozBannerAdCallback {
+                    override fun onAdLoaded() {
+                        if (!isFinishing && !isDestroyed && store.showAds) {
+                            strip.visibility = View.VISIBLE
+                            try { banner.show() } catch (e: Throwable) { }
+                        }
+                    }
+                    override fun onAdFailedToLoad(error: net.kidoz.sdk.api.KidozError?) { }
+                    override fun onAdShown() { }
+                    override fun onAdFailedToShow(error: net.kidoz.sdk.api.KidozError?) { }
+                    override fun onAdImpression() { }
+                    override fun onAdClosed() { strip.visibility = View.GONE }
+                })
+
+                adBar = strip
+                try { banner.load() } catch (e: Throwable) { }
+                applyBarPosition()
+            } catch (e: Throwable) {
+                // any problem here, and Nirobo just has no ad - never a crash over it
+            }
+        }
     }
 
     // ---------- tabs ----------
@@ -2837,12 +2897,14 @@ open class BrowserActivity : Activity() {
             page.addView(holder, LinearLayout.LayoutParams(match, 0, 1f))
             page.addView(findBar, LinearLayout.LayoutParams(match, wrap))
             page.addView(topBar, LinearLayout.LayoutParams(match, wrap))
+            adBar?.let { page.addView(it, LinearLayout.LayoutParams(match, wrap)) }
             page.addView(bottomBar, LinearLayout.LayoutParams(match, wrap))
         } else {
             page.addView(topBar, LinearLayout.LayoutParams(match, wrap))
             page.addView(bar, LinearLayout.LayoutParams(match, dp(3)))
             page.addView(findBar, LinearLayout.LayoutParams(match, wrap))
             page.addView(holder, LinearLayout.LayoutParams(match, 0, 1f))
+            adBar?.let { page.addView(it, LinearLayout.LayoutParams(match, wrap)) }
             page.addView(bottomBar, LinearLayout.LayoutParams(match, wrap))
         }
     }

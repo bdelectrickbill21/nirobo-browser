@@ -81,6 +81,11 @@ internal class Store(ctx: Context, space: String = "") {
         get() = p.getString("home_url", "https://nirobo.pages.dev/") ?: "https://nirobo.pages.dev/"
         set(v) = p.edit().putString("home_url", v).apply()
 
+    /** One small, closeable Kidoz ad above the toolbar. Off hides it for good; see Ads.kt. */
+    var showAds: Boolean
+        get() = p.getBoolean("show_ads", true)
+        set(v) = p.edit().putBoolean("show_ads", v).apply()
+
     /** Third-party cookies. Off is safer. Some work and school sign-ins need them. */
     var thirdCookies: Boolean
         get() = p.getBoolean("third_cookies", false)

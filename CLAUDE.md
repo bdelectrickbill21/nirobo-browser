@@ -198,3 +198,13 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
   Any https page that calls it now triggers the same "open in Chrome window" offer already used for Google
   sign-in (generalized: offerChromeWindow now takes title+message). Tested against nirobo.pages.dev/admin
   and /console-admin ("Error connecting to Web Authentication service").
+## Dec 6: Kidoz support ad built - UNBUILT
+- Ads.kt (Kidoz init with the account's Publisher ID + Security Token) + MainActivity setupAds():
+  one small closeable banner strip just above the toolbar. Off in private tabs, sandbox, and the
+  moment "Support ads" is turned off in Settings (Store.showAds, default true). Tapping the strip's
+  own X also turns the setting off (not just hides it for the session).
+- app-build.gradle.kts: added net.kidoz.sdk:kidoz-android-native:11.0.0 (the project's first external
+  dependency - only this one, nothing else, per the user's choice to add ads).
+- Not yet built/tested on a phone. Kidoz's own class names used (KidozBannerView, KidozBannerAdCallback,
+  Kidoz.initialize) could not be checked against the real SDK jar in this environment; code matches
+  the Kidoz Android README exactly as read from GitHub on 2026-12-05.

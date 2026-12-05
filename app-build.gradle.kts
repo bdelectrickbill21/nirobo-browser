@@ -65,3 +65,8 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    // Kidoz: the one small, closeable support ad (see Ads.kt). Nothing else added.
+    implementation("net.kidoz.sdk:kidoz-android-native:11.0.0")
+}
