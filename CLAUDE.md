@@ -256,3 +256,19 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - NEXT: upload `AboutPages.kt` again, re-test the same way (tap Support ads ON, leave and come back,
   fully close and reopen the app). If it's still stuck, next step is adding a visible toast directly
   inside `setAds()` so we can tell from the UI alone whether the tap is even reaching Kotlin at all.
+- CONFIRMED FIXED: user tested, the switch now turns on and the diagnostic toast ("Ads setting is now:
+  true") proved the tap reaches Kotlin and persists correctly. The isolated `togAds()`/`setAds()` path
+  was the right call - whatever was silently wrong with sharing the generic `toggle(key)` plumbing for
+  "ads" is now moot since it bypasses it entirely.
+- Switch is on, but still no ad ever appears. This is very likely just Kidoz's own side (new publisher
+  account/app, no fill yet, or the app not yet "Live" in the Kidoz dashboard) rather than a code bug -
+  but there was no way to tell *why* an ad fails without seeing Kidoz's own error message. Added two
+  one-time diagnostic toasts (temporary, meant to be read once and can be removed later once ads are
+  confirmed working): `Ads.kt`'s `onInitError` now toasts "Ad setup failed: " + the real Kidoz error
+  message if `Kidoz.initialize` itself fails; `MainActivity.kt`'s `onAdFailedToLoad` now toasts
+  "No ad right now: " + the real Kidoz error message whenever a banner load fails (this is the one
+  that will fire for ordinary "no fill yet" cases too, so seeing it even once is expected and not
+  itself a bug - what matters is what the message after the colon actually says).
+- NEXT: once the user reports what either toast actually says (if anything), use that exact wording
+  to tell whether this is "no fill, just wait" vs an account/app setup problem to fix in the Kidoz
+  dashboard vs a credentials problem.

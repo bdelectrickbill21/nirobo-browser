@@ -40,6 +40,11 @@ internal object Ads {
                 override fun onInitError(error: KidozError) {
                     // no ad today; the browser works exactly the same without one
                     started = false
+                    main.post {
+                        try {
+                            android.widget.Toast.makeText(act, "Ad setup failed: " + error.message, android.widget.Toast.LENGTH_LONG).show()
+                        } catch (e: Throwable) { }
+                    }
                 }
             })
         } catch (e: Throwable) {

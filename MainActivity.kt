@@ -737,9 +737,22 @@ open class BrowserActivity : Activity() {
                 val close = label("✕", 14f, Color.parseColor("#888888"))
                 close.setPadding(dp(10), dp(6), dp(10), dp(6))
                 close.setOnClickListener {
-                    try { banner.close() } catch (e: Throwable) { }
-                    adBar?.visibility = View.GONE
-                    store.showAds = false
+                    AlertDialog.Builder(this)
+                        .setTitle("Keep supporting Nirobo?")
+                        .setMessage(
+                            "Nirobo is completely free - no subscriptions, no hidden fees. This one " +
+                            "small ad is the only thing that can help us keep building Nirobo and, " +
+                            "one day, publish it properly on Google Play, the App Store and other " +
+                            "app stores for everyone to use."
+                        )
+                        .setPositiveButton("Keep it on", null)
+                        .setNegativeButton("Turn off anyway") { _, _ ->
+                            try { banner.close() } catch (e: Throwable) { }
+                            adBar?.visibility = View.GONE
+                            store.showAds = false
+                            toast("No problem at all - thank you for trying Nirobo. You can turn the ad back on anytime in Settings.")
+                        }
+                        .show()
                 }
                 strip.addView(close, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
 
@@ -751,7 +764,9 @@ open class BrowserActivity : Activity() {
                             try { banner.show() } catch (e: Throwable) { }
                         }
                     }
-                    override fun onAdFailedToLoad(error: net.kidoz.sdk.KidozError) { }
+                    override fun onAdFailedToLoad(error: net.kidoz.sdk.KidozError) {
+                        try { toast("No ad right now: " + error.message) } catch (e: Throwable) { }
+                    }
                     override fun onAdShown() { }
                     override fun onAdFailedToShow(error: net.kidoz.sdk.KidozError) { }
                     override fun onAdImpression() { }
