@@ -228,3 +228,31 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - NEXT: this now needs a second real build (upload `Ads.kt` + `MainActivity.kt` again). If it still
   fails, get the exact `error:` lines from Actions the same way (scroll to the `Build the app` step,
   find the first `e:`/`error:` line, screenshot that - not the Java stack-trace tail at the bottom).
+- Build #94 fix went in and built green; installed on the user's phone. Ad never appeared (expected -
+  brand new Kidoz app, likely no fill yet for the first day or two) and user found the Settings toggle
+  "can't turn on". Real cause: `AboutPages.kt`'s `settings()` bridge puts the key as `"ads"`
+  (`o.put("ads", store.showAds)`) but `load()`'s JS read `S.showAds` (wrong key, always undefined ->
+  switch always drew as off no matter the real stored value, so tapping it flipped the real value
+  blind to what was shown - looked like it could never be turned on). Fixed: JS now reads `S.ads`.
+- Also added (user's request): turning "Support ads" off now asks first, everywhere it can be turned
+  off (the Settings switch via JS `confirm()`, and the ad strip's own X via a native `AlertDialog`
+  with "Keep it on" / "Turn off anyway") - a short, honest message about the ad being the only way to
+  fund publishing Nirobo on app stores, and a warm "no problem, thanks for trying Nirobo" if they still
+  turn it off (never nags again after that - a single ask, not a guilt trip).
+- That `S.ads` fix was uploaded and built, but the switch STILL would not turn on on the user's phone
+  (confirmed: tapping it produced literally no visible change at all, while every other switch on the
+  same page worked fine). Could not find a further code-level cause by review (the JSON key, the JS
+  read, the Bridge `toggle()` case, the CSS, the DOM ids all check out correctly) - something about
+  this one row's wiring is still silently failing on-device in a way static review can't see.
+  Rather than keep guessing blind, rebuilt it with a separate, isolated path instead of sharing the
+  generic `toggle(key)`/`tog(k)` plumbing every other switch uses: a dedicated `togAds()` JS function
+  (tracks on/off itself via a plain `curAds` variable set from `S.ads` in `load()`, not by reading
+  `classList`) calling a brand new `@JavascriptInterface fun setAds(on: Boolean)` bridge method
+  (wrapped in try/catch) instead of the shared `toggle("ads")` case. The row's `onclick` now calls
+  `togAds()` directly. This removes every point where the ads switch could be silently colliding with
+  something shared by the other switches - if it still does not turn on after this, the next thing to
+  check on-device is whether `Bridge.setAds` is even reachable at all (e.g. log a toast from inside
+  `setAds()` itself to prove whether it is being called).
+- NEXT: upload `AboutPages.kt` again, re-test the same way (tap Support ads ON, leave and come back,
+  fully close and reopen the app). If it's still stuck, next step is adding a visible toast directly
+  inside `setAds()` so we can tell from the UI alone whether the tap is even reaching Kotlin at all.

@@ -954,7 +954,7 @@ internal object AboutPages {
             <div class="si"><div class="t"><b>Block screen mirroring &amp; screenshots</b><span>Casting and recording show black</span></div><div class="sw" id="sw-secure" onclick="tog('secure')"><i></i></div></div>
             <div class="si"><div class="t"><b>Allow sign-in cookies (third-party)</b><span>Turn on if a work or school email will not stay signed in</span></div><div class="sw" id="sw-third" onclick="tog('third')"><i></i></div></div>
             <div class="si"><div class="t"><b>Anonymous count</b><span>Phone model, app version, search engine and a random number</span></div><div class="sw" id="sw-count" onclick="tog('count')"><i></i></div></div>
-            <div class="si"><div class="t"><b>Support ads</b><span>One small, closeable ad above the toolbar. Never in private tabs.</span></div><div class="sw" id="sw-ads" onclick="tog('ads')"><i></i></div></div>
+            <div class="si"><div class="t"><b>Support ads</b><span>One small, closeable ad above the toolbar. Never in private tabs.</span></div><div class="sw" id="sw-ads" onclick="togAds()"><i></i></div></div>
           </div>
           <div class="sg">
             <div class="si" onclick="if(confirm('Clear cookies, cache and history?'))clr('all')"><div class="t"><b>Clear browsing data</b><span>Cookies, cache and history</span></div></div>
@@ -1096,7 +1096,7 @@ internal object AboutPages {
           g('s-acc').textContent=S.textZoom+'% text';
           g('s-ver').textContent='Version '+S.version;
           dots('engine',eng);dots('bar',S.barBottom?'bottom':'top');
-          sw('shield',S.shield);sw('cookie',S.cookie);sw('secure',S.secure);sw('autoupdate',S.autoupdate);sw('third',S.third);sw('count',S.count);sw('ads',S.showAds);
+          sw('shield',S.shield);sw('cookie',S.cookie);sw('secure',S.secure);sw('autoupdate',S.autoupdate);sw('third',S.third);sw('count',S.count);sw('ads',!!S.ads);curAds=!!S.ads;
           g('theme').value=S.theme;g('rsize').value=S.readerSize;
           g('zoom').value=S.textZoom;g('zlabel').textContent=S.textZoom+'%';
           if(document.activeElement!==g('home-in'))g('home-in').value=S.homeUrl;
@@ -1145,6 +1145,21 @@ internal object AboutPages {
             load();setTimeout(load,2500);setTimeout(load,7000)}
           else m.textContent=r}
         function setBar(k){Bridge.set('bar',k);load()}
+        var curAds=false;
+        function togAds(){
+          if(curAds){
+            var msg='Nirobo is completely free - no subscriptions, no hidden fees.\n\n'+
+              'This one small ad is the only thing that can help us keep building Nirobo and, '+
+              'one day, publish it properly on Google Play, the App Store and other app stores '+
+              'for everyone to use.\n\n'+
+              'Press Cancel to keep supporting Nirobo, or OK to turn it off anyway.';
+            if(!confirm(msg))return;
+            Bridge.setAds(false);load();
+            alert('No problem at all - thank you for trying Nirobo. You can turn the ad back on anytime right here.');
+          } else {
+            Bridge.setAds(true);load();
+          }
+        }
         function tog(k){Bridge.toggle(k);load()}
         function setTheme(v){Bridge.set('theme',v);load()}
         function setReader(v){Bridge.set('readerSize',v)}
@@ -2121,6 +2136,14 @@ internal class Bridge(
                 store.secureScreen = !store.secureScreen
                 act.runOnUiThread { act.applySecure() }
             }
+        }
+    }
+
+    @JavascriptInterface
+    fun setAds(on: Boolean) {
+        try { store.showAds = on } catch (e: Throwable) { }
+        act.runOnUiThread {
+            android.widget.Toast.makeText(act, "Ads setting is now: " + store.showAds, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
