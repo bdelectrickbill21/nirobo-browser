@@ -49,6 +49,11 @@ internal object Ads {
             })
         } catch (e: Throwable) {
             started = false
+            main.post {
+                try {
+                    android.widget.Toast.makeText(act, "Ad setup crashed: " + e.toString(), android.widget.Toast.LENGTH_LONG).show()
+                } catch (e2: Throwable) { }
+            }
         }
     }
 }

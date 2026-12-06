@@ -2143,6 +2143,9 @@ internal class Bridge(
     fun setAds(on: Boolean) {
         try { store.showAds = on } catch (e: Throwable) { }
         act.runOnUiThread {
+            try {
+                if (store.showAds) act.setupAds() else act.hideAdsNow()
+            } catch (e: Throwable) { }
             android.widget.Toast.makeText(act, "Ads setting is now: " + store.showAds, android.widget.Toast.LENGTH_SHORT).show()
         }
     }

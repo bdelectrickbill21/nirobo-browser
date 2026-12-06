@@ -151,7 +151,7 @@ open class BrowserActivity : Activity() {
 
     private lateinit var root: FrameLayout
     private lateinit var page: LinearLayout
-    private var adBar: FrameLayout? = null
+    internal var adBar: FrameLayout? = null
     private lateinit var holder: FrameLayout
     private lateinit var addr: EditText
     private lateinit var shield: TextView
@@ -715,8 +715,11 @@ open class BrowserActivity : Activity() {
      * sandbox profile, never unless "Support ads" is on in Settings. Closing it hides it for the
      * rest of this time the app is open; turning the setting off stops it for good.
      */
-    private fun setupAds() {
+    /** Called once from onCreate, and again (safe to repeat) whenever "Support ads" is turned on
+     * from Settings in an already-running session, since onCreate only runs once per window. */
+    internal fun setupAds() {
         if (isPrivate || isSandbox || !store.showAds) return
+        if (adBar != null) return
         Ads.start(this) {
             if (isFinishing || isDestroyed) return@start
             try {
@@ -774,12 +777,19 @@ open class BrowserActivity : Activity() {
                 })
 
                 adBar = strip
-                try { banner.load() } catch (e: Throwable) { }
+                try { banner.load() } catch (e: Throwable) { toast("Ad load crashed: " + e.toString()) }
                 applyBarPosition()
             } catch (e: Throwable) {
                 // any problem here, and Nirobo just has no ad - never a crash over it
+                try { toast("Ad setup crashed: " + e.toString()) } catch (e2: Throwable) { }
             }
         }
+    }
+
+    /** Called from Settings when "Support ads" is turned off, so the strip (if one is showing
+     * right now) disappears immediately instead of waiting for a restart. */
+    internal fun hideAdsNow() {
+        adBar?.visibility = View.GONE
     }
 
     // ---------- tabs ----------

@@ -272,3 +272,23 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - NEXT: once the user reports what either toast actually says (if anything), use that exact wording
   to tell whether this is "no fill, just wait" vs an account/app setup problem to fix in the Kidoz
   dashboard vs a credentials problem.
+- User reported NEITHER diagnostic toast ever appeared - not even once. Found the real bug by reading
+  `setupAds()`'s call site: it only runs ONCE, from `onCreate()` (line ~703). The switch had been off
+  at app launch (from the earlier display bug's lingering false value), so `setupAds()` returned
+  immediately on line 1 (`if (... || !store.showAds) return`) and `Ads.start()` was never even called
+  this whole time - that's why neither new toast could ever fire, they're both downstream of a call
+  that never happened. Turning "Support ads" on later in Settings only flipped the stored preference;
+  nothing re-triggered ad setup in the already-running window.
+  Fixed: `setupAds()` is now `internal` (not `private`) and guards against double-setup with
+  `if (adBar != null) return` instead of relying on only ever being called once; a new
+  `internal fun hideAdsNow()` sets `adBar?.visibility = View.GONE` on demand. `AboutPages.kt`'s
+  `setAds(on)` now calls `act.setupAds()` (when turning on) or `act.hideAdsNow()` (when turning off)
+  right on the current window, in addition to saving the preference - so flipping the Settings switch
+  takes effect immediately in the same session, not just on next app launch. `adBar` is now `internal`
+  too so `AboutPages.kt` (a different file) can reach it indirectly through these two methods.
+- NEXT: upload `Ads.kt`, `MainActivity.kt`, `AboutPages.kt`, `CLAUDE.md`. With this fix, turning the
+  switch on should actually attempt Kidoz init for the first time this session and - this time - one
+  of the two diagnostic toasts (or an actual ad) should finally show. If still silent, next thing to
+  suspect is the WebView JS call reaching `setAds` at all vs. `act.runOnUiThread` itself not running
+  (very unlikely) - or just add a toast at the very top of `setAds()` before anything else runs, to
+  bisect further.
