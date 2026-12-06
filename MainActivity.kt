@@ -730,7 +730,7 @@ open class BrowserActivity : Activity() {
 
                 val tag = label("AD", 9f, Color.parseColor("#888888"))
                 tag.setPadding(dp(5), dp(1), dp(5), dp(1))
-                val tagLp = FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.START)
+                val tagLp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
                 tagLp.leftMargin = dp(4); tagLp.topMargin = dp(2)
                 strip.addView(tag, tagLp)
 
@@ -741,7 +741,7 @@ open class BrowserActivity : Activity() {
                     adBar?.visibility = View.GONE
                     store.showAds = false
                 }
-                strip.addView(close, FrameLayout.LayoutParams(wrap, wrap, Gravity.TOP or Gravity.END))
+                strip.addView(close, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
 
                 strip.visibility = View.GONE
                 banner.setBannerCallback(object : net.kidoz.ads.banner.KidozBannerAdCallback {
@@ -751,9 +751,9 @@ open class BrowserActivity : Activity() {
                             try { banner.show() } catch (e: Throwable) { }
                         }
                     }
-                    override fun onAdFailedToLoad(error: net.kidoz.sdk.api.KidozError?) { }
+                    override fun onAdFailedToLoad(error: net.kidoz.sdk.KidozError) { }
                     override fun onAdShown() { }
-                    override fun onAdFailedToShow(error: net.kidoz.sdk.api.KidozError?) { }
+                    override fun onAdFailedToShow(error: net.kidoz.sdk.KidozError) { }
                     override fun onAdImpression() { }
                     override fun onAdClosed() { strip.visibility = View.GONE }
                 })

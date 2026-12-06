@@ -3,9 +3,9 @@ package org.nirobo.browser
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
-import net.kidoz.sdk.api.Kidoz
-import net.kidoz.sdk.api.KidozError
-import net.kidoz.sdk.api.KidozInitializationListener
+import net.kidoz.sdk.Kidoz
+import net.kidoz.sdk.KidozError
+import net.kidoz.sdk.KidozInitializationListener
 
 /**
  * One small, closeable support ad, nothing more. It never shows in private tabs or the sandbox
@@ -37,7 +37,7 @@ internal object Ads {
                     main.post { onReady() }
                 }
 
-                override fun onInitError(error: KidozError?) {
+                override fun onInitError(error: KidozError) {
                     // no ad today; the browser works exactly the same without one
                     started = false
                 }

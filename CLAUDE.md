@@ -208,3 +208,23 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
 - Not yet built/tested on a phone. Kidoz's own class names used (KidozBannerView, KidozBannerAdCallback,
   Kidoz.initialize) could not be checked against the real SDK jar in this environment; code matches
   the Kidoz Android README exactly as read from GitHub on 2026-12-05.
+
+## Dec 6: first Kidoz build FAILED - fixed, re-uploaded
+- Run #94 (first build with the Kidoz dependency) failed at `compileReleaseKotlin`. Real cause found
+  by cloning `Kidoz-SDK/kidoz-mobile-sdk` (public repo) and reading the actual sample app source
+  (`Direct/Android/sample-app/.../MainActivity.java`), since the README alone never shows import lines:
+  the real packages are `net.kidoz.sdk.Kidoz`, `net.kidoz.sdk.KidozError`, `net.kidoz.sdk.KidozInitializationListener`
+  (NOT `net.kidoz.sdk.api.*` as first guessed from memory). `net.kidoz.ads.banner.KidozBannerView` /
+  `KidozBannerAdCallback` were already right. Fixed in `Ads.kt` (3 imports) and `MainActivity.kt`
+  (`setupAds()`'s two fully-qualified `KidozError?` refs, dropped the `.api` and the `?` to match the
+  SDK's own non-nullable `KidozError` param).
+- Second, unrelated bug in the same `setupAds()`: used a bare `wrap` identifier (meaning
+  `ViewGroup.LayoutParams.WRAP_CONTENT`) that is only a local `val` inside other functions
+  (`applyBarPosition()` etc.), not in scope inside `setupAds()`. Replaced both uses with
+  `FrameLayout.LayoutParams.WRAP_CONTENT` directly.
+- Re-checked with the local Kotlin syntax-check pipeline: 0 syntax errors, and the only remaining
+  "error:" lines for Ads.kt/MainActivity.kt's Kidoz code are the expected `unresolved reference 'net'`/
+  `'android'` noise (no real jar in this sandbox) - no more `Unresolved reference: api` or `wrap`.
+- NEXT: this now needs a second real build (upload `Ads.kt` + `MainActivity.kt` again). If it still
+  fails, get the exact `error:` lines from Actions the same way (scroll to the `Build the app` step,
+  find the first `e:`/`error:` line, screenshot that - not the Java stack-trace tail at the bottom).
