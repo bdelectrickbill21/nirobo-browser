@@ -1,0 +1,71 @@
+name: Build Nirobo Desktop
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/build-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build installer
+        run: npm run dist
+
+      - name: Show what got built (debug)
+        shell: bash
+        run: ls -la dist || true
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nirobo-desktop-${{ matrix.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+          if-no-files-found: warn
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+
+      - name: Move the two installers into one folder
+        shell: bash
+        run: |
+          mkdir -p out
+          find downloaded -type f \( -name "*.exe" -o -name "*.dmg" \) -exec cp {} out/ \;
+          ls -la out
+
+      - name: Publish the "nirobo-desktop-latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nirobo-desktop-latest
+          name: Nirobo Browser for Windows/Mac (latest build)
+          files: out/*
+          make_latest: false
