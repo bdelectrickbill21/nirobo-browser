@@ -1,1 +1,36 @@
-
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Nirobo Browser</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Segoe UI, Arial, sans-serif; background:#12183a; color:#e8ecff; }
+  #tabs { display:flex; align-items:center; height:36px; background:#0c1130; overflow-x:auto; }
+  .tab { display:flex; align-items:center; gap:6px; max-width:180px; padding:0 10px; height:28px; margin:4px 2px 0 2px;
+         background:#1c2458; border-radius:8px 8px 0 0; cursor:pointer; font-size:12px; white-space:nowrap; overflow:hidden; }
+  .tab.active { background:#2a3570; }
+  .tab span.t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  .tab .x { opacity:.6; padding:0 2px; }
+  .tab .x:hover { opacity:1; }
+  #newtab { padding:0 10px; cursor:pointer; color:#8fa; font-size:18px; }
+  #bar { display:flex; align-items:center; gap:6px; height:40px; padding:0 8px; background:#161c44; }
+  #bar button { background:#232b62; border:none; color:#cfe; border-radius:6px; width:30px; height:28px; cursor:pointer; font-size:14px; }
+  #bar button:hover { background:#2e3878; }
+  #addr { flex:1; height:28px; border-radius:14px; border:none; padding:0 14px; background:#0c1130; color:#dff; font-size:13px; outline:none; }
+  #star { font-size:16px; }
+</style>
+</head>
+<body>
+  <div id="tabs"></div>
+  <div id="bar">
+    <button id="back" title="Back">&#9664;</button>
+    <button id="fwd" title="Forward">&#9654;</button>
+    <button id="rl" title="Reload">&#8635;</button>
+    <input id="addr" placeholder="Search or type a web address" />
+    <button id="star" title="Bookmark this page">&#9733;</button>
+  </div>
+<script src="renderer.js"></script>
+</body>
+</html>
