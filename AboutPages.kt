@@ -388,10 +388,10 @@ internal object AboutPages {
     }
 
     // =====================================================================
-    //  about:phone  —  battery and device
+    //  about:charge — live charging, about:phone — Phone Doctor (device wellness)
     // =====================================================================
 
-    private fun phone(dark: Boolean): String {
+    private fun charge(dark: Boolean): String {
         val body = """
         <style>
         .tg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
@@ -400,14 +400,11 @@ internal object AboutPages {
         .tl .tn{font-size:12px;opacity:.7;margin-top:2px}
         .tl .ts{font-size:12px;font-weight:600;margin-top:2px}
         .tl .ti{font-size:30px;line-height:36px}
-        .cap{height:14px;border-radius:7px;display:flex;overflow:hidden;background:rgba(127,127,127,.25);margin:10px 0}
-        .cap i{display:block;height:100%}
-        .hatch{background:repeating-linear-gradient(135deg,rgba(127,127,127,.45) 0 3px,transparent 3px 6px)}
         .chip{display:inline-block;padding:4px 12px;border-radius:14px;font-size:13px;font-weight:600}
         .ok2{color:#1E9E63}.wa2{color:#E0A02A}.bd2{color:#E5584D}
         </style>
         <h1>Charge</h1>
-        <p class="sub">Battery, charging and hardware, read live from your phone.</p>
+        <p class="sub">Live charging, read straight from your phone right now.</p>
 
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:baseline">
@@ -426,28 +423,11 @@ internal object AboutPages {
           <p><button class="ghost" onclick="Bridge.resetLife();refresh()">Reset</button></p>
         </div>
 
-        <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <b style="font-size:17px">Battery capacity</b>
-            <span class="chip" id="hchip">...</span>
-          </div>
-          <div class="cap"><i id="c1" style="background:#6AA7F0;width:0"></i><i id="c2" style="background:rgba(127,127,127,.25);width:0"></i><i id="c3" class="hatch" style="width:0"></i></div>
-          <div id="capRows"></div>
-          <p class="hint">From your phone's battery data. Some phones hide a few numbers; a dash means this phone does not share it.</p>
-        </div>
-
         <div class="tg" id="t1"></div>
-        <h2>Device</h2>
-        <div class="tg" id="t2"></div>
-
-        <h2>More about this phone</h2>
-        <div class="card" id="dev"></div>
-        <h2>Storage</h2>
-        <div class="card" id="disk"></div>
+        <p class="hint">For battery health, cycles and device details, see <a href="about:phone">about:phone</a> (Phone Doctor).</p>
         """
         val script = """
         function g(i){return document.getElementById(i)}
-        function row(k,v){return '<div class="row"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>'}
         function pol(cx,cy,r,deg){var a=deg*Math.PI/180;return [cx+r*Math.cos(a),cy+r*Math.sin(a)]}
         function arc(cx,cy,r,a0,a1){
           var p0=pol(cx,cy,r,a0),p1=pol(cx,cy,r,a1);
@@ -497,6 +477,80 @@ internal object AboutPages {
           g('lmax').textContent=r.curMax?r.curMax+' mA':'-';
           g('lmin').textContent=r.curMin?r.curMin+' mA':'-';
 
+          var w=r.watts||0;
+          var pseg=[[-8,0,'#E5584D'],[0,8,'#1E9E63']];
+          var wsig=r.charging?Math.abs(w):-Math.abs(w);
+          var h1='';
+          h1+=tileG('Power',(wsig>=0?'':'-')+Math.abs(w).toFixed(2)+' W',use,ucol==='#1E9E63'?'ok2':(ucol==='#E0A02A'?'wa2':'bd2'),gauge(100,60,50,52,40,10,pseg,wsig,-8,8,3));
+          h1+=tileI('Status',r.stateText,'🔋','','');
+          h1+=tileI('Plugged',r.plugText==='Not plugged in'?'On battery':r.plugText,'🔌','','');
+          g('t1').innerHTML=h1}
+        refresh();
+        setInterval(refresh,2000);
+        """
+        return page("Charge", dark, body, script)
+    }
+
+    private fun phoneDoctor(dark: Boolean): String {
+        val body = """
+        <style>
+        .tg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}
+        .tl{border-radius:16px;padding:12px 4px;text-align:center;border:1px solid rgba(127,127,127,.28);background:rgba(127,127,127,.08);min-width:0}
+        .tl .tv{font-size:17px;font-weight:700;margin-top:4px;word-break:break-word}
+        .tl .tn{font-size:12px;opacity:.7;margin-top:2px}
+        .tl .ts{font-size:12px;font-weight:600;margin-top:2px}
+        .tl .ti{font-size:30px;line-height:36px}
+        .cap{height:14px;border-radius:7px;display:flex;overflow:hidden;background:rgba(127,127,127,.25);margin:10px 0}
+        .cap i{display:block;height:100%}
+        .hatch{background:repeating-linear-gradient(135deg,rgba(127,127,127,.45) 0 3px,transparent 3px 6px)}
+        .chip{display:inline-block;padding:4px 12px;border-radius:14px;font-size:13px;font-weight:600}
+        .ok2{color:#1E9E63}.wa2{color:#E0A02A}.bd2{color:#E5584D}
+        </style>
+        <h1>Phone Doctor</h1>
+        <p class="sub">Battery health and device wellness, checked right now.</p>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b style="font-size:17px">Battery capacity</b>
+            <span class="chip" id="hchip">...</span>
+          </div>
+          <div class="cap"><i id="c1" style="background:#6AA7F0;width:0"></i><i id="c2" style="background:rgba(127,127,127,.25);width:0"></i><i id="c3" class="hatch" style="width:0"></i></div>
+          <div id="capRows"></div>
+          <p class="hint">From your phone's battery data. Some phones hide a few numbers; a dash means this phone does not share it.</p>
+        </div>
+
+        <div class="tg" id="t1"></div>
+        <h2>Device</h2>
+        <div class="tg" id="t2"></div>
+
+        <h2>More about this phone</h2>
+        <div class="card" id="dev"></div>
+        <h2>Storage</h2>
+        <div class="card" id="disk"></div>
+        <p class="hint">Looking for live charging numbers? See <a href="about:charge">about:charge</a>.</p>
+        """
+        val script = """
+        function g(i){return document.getElementById(i)}
+        function row(k,v){return '<div class="row"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>'}
+        function pol(cx,cy,r,deg){var a=deg*Math.PI/180;return [cx+r*Math.cos(a),cy+r*Math.sin(a)]}
+        function arc(cx,cy,r,a0,a1){
+          var p0=pol(cx,cy,r,a0),p1=pol(cx,cy,r,a1);
+          return 'M'+p0[0].toFixed(1)+' '+p0[1].toFixed(1)+' A'+r+' '+r+' 0 0 1 '+p1[0].toFixed(1)+' '+p1[1].toFixed(1)}
+        function gauge(w,h,cx,cy,r,sw,segs,v,min,max,nw){
+          var s='<svg viewBox="0 0 '+w+' '+h+'" width="100%" style="display:block">';
+          for(var i=0;i<segs.length;i++){
+            var a0=180+(segs[i][0]-min)/(max-min)*180,a1=180+(segs[i][1]-min)/(max-min)*180;
+            s+='<path d="'+arc(cx,cy,r,a0,a1)+'" fill="none" stroke="'+segs[i][2]+'" stroke-width="'+sw+'"/>'}
+          var c=Math.max(min,Math.min(max,v)),ang=180+(c-min)/(max-min)*180,p=pol(cx,cy,r-sw/2-2,ang);
+          s+='<line x1="'+cx+'" y1="'+cy+'" x2="'+p[0].toFixed(1)+'" y2="'+p[1].toFixed(1)+'" stroke="currentColor" stroke-width="'+nw+'" stroke-linecap="round"/>';
+          s+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(nw+2)+'" fill="currentColor"/></svg>';
+          return s}
+        function tileG(name,val,txt,cls,svg){
+          return '<div class="tl">'+svg+'<div class="tv">'+val+'</div><div class="tn">'+name+'</div><div class="ts '+cls+'">'+txt+'</div></div>'}
+        function tileI(name,val,icon,cls,txt){
+          return '<div class="tl"><div class="ti">'+icon+'</div><div class="tn">'+name+'</div><div class="tv">'+val+'</div>'+(txt?'<div class="ts '+cls+'">'+txt+'</div>':'')+'</div>'}
+        function refresh(){
+          var r;try{r=JSON.parse(Bridge.phoneInfo())}catch(e){return}
           var design=r.designMah||0,full=r.fullMah||0,now=r.nowMah||0;
           var base=design>0?design:(full>0?full:1);
           var lost=design>0&&full>0?Math.max(0,design-full):0;
@@ -514,27 +568,22 @@ internal object AboutPages {
           c+=row('Design capacity (maker)',design>0?design.toLocaleString()+' mAh':'-');
           g('capRows').innerHTML=c;
 
-          var v=r.voltV||0,tc=r.tempC||0,w=r.watts||0;
+          var v=r.voltV||0,tc=r.tempC||0;
           var vseg=[[3.0,3.5,'#E5584D'],[3.5,3.7,'#E0C020'],[3.7,4.25,'#1E9E63'],[4.25,4.45,'#E0C020']];
           var tseg=[[0,15,'#4AA8E8'],[15,38,'#1E9E63'],[38,45,'#E0A02A'],[45,60,'#E5584D']];
           var lseg=[[0,20,'#E5584D'],[20,40,'#E08A2A'],[40,60,'#D8C21E'],[60,80,'#9BBF2C'],[80,100,'#1E9E63']];
-          var pseg=[[-8,0,'#E5584D'],[0,8,'#1E9E63']];
-          var wsig=r.charging?Math.abs(w):-Math.abs(w);
           var h1='';
           h1+=tileG('Voltage',v?v.toFixed(2)+' V':'-',(v>=3.5&&v<=4.45)?'Normal':'Check',(v>=3.5&&v<=4.45)?'ok2':'wa2',gauge(100,60,50,52,40,10,vseg,v,3.0,4.45,3));
           h1+=tileG('Temperature',tc?tc.toFixed(1)+' °C':'-',tc<38?'Normal':(tc<45?'Warm':'Hot'),tc<38?'ok2':(tc<45?'wa2':'bd2'),gauge(100,60,50,52,40,10,tseg,tc,0,60,3));
           h1+=tileG('Level',r.level+'%',r.level>=60?'Good':(r.level>=20?'Okay':'Low'),r.level>=60?'ok2':(r.level>=20?'wa2':'bd2'),gauge(100,60,50,52,40,10,lseg,r.level,0,100,3));
-          h1+=tileG('Power',(wsig>=0?'':'-')+Math.abs(w).toFixed(2)+' W',use,ucol==='#1E9E63'?'ok2':(ucol==='#E0A02A'?'wa2':'bd2'),gauge(100,60,50,52,40,10,pseg,wsig,-8,8,3));
-          h1+=tileI('Status',r.stateText,'\uD83D\uDD0B','','');
-          h1+=tileI('Plugged',r.plugText==='Not plugged in'?'On battery':r.plugText,'\uD83D\uDD0C','','');
-          h1+=tileI('Health',hp>0?hp+'%':(r.healthText||'-'),'\u2764\uFE0F',hp>=80||hp===0?'ok2':'wa2',hp>0?(hp>=80?'Good':'Worn'):'');
-          h1+=tileI('Technology',r.tech||'-','\uD83D\uDCA1','','');
-          h1+=tileI('Charge cycles',(r.cycles>=0)?r.cycles:'-','\uD83D\uDD04','','');
+          h1+=tileI('Health',hp>0?hp+'%':(r.healthText||'-'),'❤️',hp>=80||hp===0?'ok2':'wa2',hp>0?(hp>=80?'Good':'Worn'):'');
+          h1+=tileI('Technology',r.tech||'-','💡','','');
+          h1+=tileI('Charge cycles',(r.cycles>=0)?r.cycles:'-','🔄','','');
           g('t1').innerHTML=h1;
           var h2='';
-          h2+=tileI('Android',r.android,'\uD83E\uDD16','','');
-          h2+=tileI('Maker',r.manufacturer,'\uD83C\uDFED','','');
-          h2+=tileI('Model',r.model.replace(r.manufacturer+' ',''),'\uD83D\uDCF1','','');
+          h2+=tileI('Android',r.android,'🤖','','');
+          h2+=tileI('Maker',r.manufacturer,'🏭','','');
+          h2+=tileI('Model',r.model.replace(r.manufacturer+' ',''),'📱','','');
           g('t2').innerHTML=h2;
 
           var d='';
@@ -545,9 +594,9 @@ internal object AboutPages {
           s+=row('Total',r.diskTotal);s+=row('Free',r.diskFree);s+=row('Used',r.diskUsed);
           g('disk').innerHTML=s}
         refresh();
-        setInterval(refresh,2000);
+        setInterval(refresh,4000);
         """
-        return page("Charge", dark, body, script)
+        return page("Phone Doctor", dark, body, script)
     }
 
     // =====================================================================
@@ -1363,7 +1412,7 @@ internal object AboutPages {
           <div class="row"><span class="k"><a href="about:blank">about:blank</a></span><span class="v">A truly blank page</span></div>
           <div class="row"><span class="k"><a href="about:internet">about:internet</a></span><span class="v">Speed test</span></div>
           <div class="row"><span class="k"><a href="about:web">about:web</a></span><span class="v">Website check</span></div>
-          <div class="row"><span class="k"><a href="about:phone">about:phone</a></span><span class="v">Battery &amp; device</span></div>
+          <div class="row"><span class="k"><a href="about:phone">about:phone</a></span><span class="v">Phone Doctor - health &amp; device</span></div>
           <div class="row"><span class="k"><a href="about:bookmarks">about:bookmarks</a></span><span class="v">Saved pages</span></div>
           <div class="row"><span class="k"><a href="about:history">about:history</a></span><span class="v">Visited pages</span></div>
           <div class="row"><span class="k"><a href="about:downloads">about:downloads</a></span><span class="v">Downloaded files</span></div>
@@ -1371,7 +1420,7 @@ internal object AboutPages {
           <div class="row"><span class="k"><a href="about:news">about:news</a></span><span class="v">Saved NewsHub</span></div>
           <div class="row"><span class="k"><a href="about:settings">about:settings</a></span><span class="v">Settings</span></div>
           <div class="row"><span class="k"><a href="about:update">about:update</a></span><span class="v">Check for a new version</span></div>
-          <div class="row"><span class="k">about:charge</span><span class="v">Same as about:phone</span></div>
+          <div class="row"><span class="k"><a href="about:charge">about:charge</a></span><span class="v">Live charging now</span></div>
           <div class="row"><span class="k">about:sandbox</span><span class="v">Opens the locked sandbox window</span></div>
         </div>
 
@@ -1803,7 +1852,8 @@ internal object AboutPages {
         "blank" -> blank(dark)
         "internet" -> internet(dark)
         "web" -> web(dark)
-        "phone", "charge", "battery" -> phone(dark)
+        "phone" -> phoneDoctor(dark)
+        "charge", "battery" -> charge(dark)
         "update" -> update(dark)
         "bookmarks" -> bookmarks(dark)
         "history" -> history(dark)

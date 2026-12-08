@@ -292,3 +292,28 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
   suspect is the WebView JS call reaching `setAds` at all vs. `act.runOnUiThread` itself not running
   (very unlikely) - or just add a toast at the very top of `setAds()` before anything else runs, to
   bisect further.
+
+## Dec 7: about:phone vs about:charge - split into two real pages
+- Root cause of the "mixed up" complaint: both routes called the SAME function (`phone(dark)`), so
+  they were never actually two different pages - just one page shown twice under two addresses.
+- Fixed in `AboutPages.kt`: the old single `phone()` function is now two functions.
+  - `charge(dark)` -> title "Charge": live stuff only - the big current/wattage gauge, mA readout,
+    light/normal/heavy-use chip, lifetime max/min + Reset, and three small tiles (Power, Status,
+    Plugged). Ends with a link to about:phone for health/device info.
+  - `phoneDoctor(dark)` -> title "Phone Doctor": wellness/overview stuff - battery capacity card
+    (health %, wear, design capacity), tiles for Voltage/Temperature/Level/Health/Technology/Charge
+    cycles, the Device section (Android/Maker/Model + SDK/CPU/Cores/Screen/Density/RAM), and Storage.
+    No live amp gauge here on purpose (that's the "Charge" page's job) - starts with a link to
+    about:charge for the live numbers. Refreshes every 4s (was 2s) since nothing here needs to be
+    that frequent.
+  - Routing (`build()`): `"phone" -> phoneDoctor(dark)`, `"charge", "battery" -> charge(dark)`
+    (was `"phone", "charge", "battery" -> phone(dark)` for all three).
+  - Both still read from the same single Kotlin bridge method `Bridge.phoneInfo()` (no Kotlin/bridge
+    changes needed - every field either page uses was already being returned, just not all displayed
+    by the old merged page the same way on both routes).
+  - about:version page: "about:phone" row now says "Phone Doctor - health & device", the old
+    "about:charge - Same as about:phone" explainer row now links properly and says "Live charging now".
+  - Checked with the local Kotlin syntax pipeline: 0 new errors anywhere in or around the new functions
+    (only the expected no-real-android.jar noise, same as always in this sandbox).
+- NEXT: upload `AboutPages.kt` + `CLAUDE.md`, rebuild, and open both about:charge and about:phone to
+  confirm they now show genuinely different content.
