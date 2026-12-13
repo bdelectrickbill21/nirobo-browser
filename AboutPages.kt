@@ -1,6 +1,7 @@
 package org.nirobo.browser
 
 import android.content.Context
+import android.content.Intent
 import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
@@ -519,6 +520,19 @@ internal object AboutPages {
           <p class="hint">From your phone's battery data. Some phones hide a few numbers; a dash means this phone does not share it.</p>
         </div>
 
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <b style="font-size:17px">Charging alarm</b>
+            <div class="sw" id="sw-calarm" onclick="toggleAlarm()"><i></i></div>
+          </div>
+          <div class="row" style="margin-top:4px">
+            <span class="k">Ring + vibrate at</span>
+            <span class="v"><input id="calarmPct" type="number" min="50" max="100" step="1"
+              style="width:56px;text-align:right;border-radius:8px;padding:4px 6px" onchange="setAlarmPct()">%</span>
+          </div>
+          <p class="hint">No app can actually stop charging - that's a phone-maker limit, not Nirobo's. This only rings and vibrates on a loop once the battery reaches that percent, until you unplug or tap Stop on the notification.</p>
+        </div>
+
         <div class="tg" id="t1"></div>
         <h2>Device</h2>
         <div class="tg" id="t2"></div>
@@ -549,6 +563,21 @@ internal object AboutPages {
           return '<div class="tl">'+svg+'<div class="tv">'+val+'</div><div class="tn">'+name+'</div><div class="ts '+cls+'">'+txt+'</div></div>'}
         function tileI(name,val,icon,cls,txt){
           return '<div class="tl"><div class="ti">'+icon+'</div><div class="tn">'+name+'</div><div class="tv">'+val+'</div>'+(txt?'<div class="ts '+cls+'">'+txt+'</div>':'')+'</div>'}
+        function sw2(id,on){var e=g(id);if(!e)return;if(on)e.classList.add('on');else e.classList.remove('on')}
+        function loadAlarm(){
+          var a;try{a=JSON.parse(Bridge.chargeAlarmState())}catch(e){return}
+          sw2('sw-calarm',!!a.on);
+          g('calarmPct').value=a.pct||80}
+        function toggleAlarm(){
+          var on=!g('sw-calarm').classList.contains('on');
+          sw2('sw-calarm',on);
+          Bridge.setChargeAlarm(on)}
+        function setAlarmPct(){
+          var v=parseInt(g('calarmPct').value,10);
+          if(!v||v<50)v=50;if(v>100)v=100;
+          g('calarmPct').value=v;
+          Bridge.setChargeAlarmPct(v)}
+        loadAlarm();
         function refresh(){
           var r;try{r=JSON.parse(Bridge.phoneInfo())}catch(e){return}
           var design=r.designMah||0,full=r.fullMah||0,now=r.nowMah||0;
@@ -2198,6 +2227,37 @@ internal class Bridge(
             } catch (e: Throwable) { }
             android.widget.Toast.makeText(act, "Ads setting is now: " + store.showAds, android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ---------- charging alarm (about:phone) ----------
+
+    @JavascriptInterface
+    fun chargeAlarmState(): String {
+        val o = JSONObject()
+        o.put("on", store.chargeAlarmOn)
+        o.put("pct", store.chargeAlarmPct)
+        return o.toString()
+    }
+
+    /** No app can actually stop charging - this only turns the ring/vibrate reminder on or off. */
+    @JavascriptInterface
+    fun setChargeAlarm(on: Boolean) {
+        try { store.chargeAlarmOn = on } catch (e: Throwable) { }
+        try {
+            val plugged = act.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            val i = Intent(act, ChargeAlarmService::class.java)
+            if (on && plugged != 0) {
+                if (Build.VERSION.SDK_INT >= 26) act.startForegroundService(i) else act.startService(i)
+            } else if (!on) {
+                act.stopService(i)
+            }
+        } catch (e: Throwable) { }
+    }
+
+    @JavascriptInterface
+    fun setChargeAlarmPct(pct: Int) {
+        try { store.chargeAlarmPct = pct.coerceIn(50, 100) } catch (e: Throwable) { }
     }
 
     // ---------- updates ----------

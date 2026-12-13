@@ -91,6 +91,16 @@ internal class Store(ctx: Context, space: String = "") {
         get() = p.getBoolean("third_cookies", false)
         set(v) = p.edit().putBoolean("third_cookies", v).apply()
 
+    /** Ring + vibrate (looping) once charging reaches chargeAlarmPct. Cannot stop the actual charging - no Android app can. */
+    var chargeAlarmOn: Boolean
+        get() = p.getBoolean("charge_alarm_on", false)
+        set(v) = p.edit().putBoolean("charge_alarm_on", v).apply()
+
+    /** Battery percent that triggers the charging alarm. */
+    var chargeAlarmPct: Int
+        get() = p.getInt("charge_alarm_pct", 80)
+        set(v) = p.edit().putInt("charge_alarm_pct", v).apply()
+
     /** True = the address bar sits at the bottom of the screen (Chrome has this choice too). */
     var barBottom: Boolean
         get() = p.getBoolean("bar_bottom", false)

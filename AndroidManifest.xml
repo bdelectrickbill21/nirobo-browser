@@ -26,6 +26,9 @@
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- the charging alarm reminder (about:phone) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- Without this, Android 11 and newer hides "Search", "Translate" and "Share" from the
          text-selection menu, and the browser cannot see which apps can open a link. -->
@@ -163,6 +166,25 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- charging alarm reminder: rings + vibrates once the battery reaches the chosen percent
+             while plugged in (see ChargeAlarm.kt). Cannot actually stop charging - no app can. -->
+        <service
+            android:name=".ChargeAlarmService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="battery-level reminder requested by the person in Settings" />
+        </service>
+        <receiver
+            android:name=".ChargeAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+                <action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <!-- home screen widgets -->
         <receiver

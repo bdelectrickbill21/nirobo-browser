@@ -317,3 +317,34 @@ Research (thin): PowerDVD = floating translucent control panel, swappable skins,
     (only the expected no-real-android.jar noise, same as always in this sandbox).
 - NEXT: upload `AboutPages.kt` + `CLAUDE.md`, rebuild, and open both about:charge and about:phone to
   confirm they now show genuinely different content.
+
+## Dec 14: charging alarm (about:phone) - UNBUILT, check build log first
+User asked for an alarm that rings when charging reaches a percent (80% by default) and auto-stops
+charging. Auto-stopping charging is NOT possible - no Android app can cut off charging, on any phone,
+without root; this is a hardware/OS limit, not something to code around. Said this plainly to the user
+and built the part that IS possible: a loud reminder.
+- New file `ChargeAlarm.kt`: `ChargeAlarmReceiver` (manifest, listens for ACTION_POWER_CONNECTED/
+  DISCONNECTED) starts/stops `ChargeAlarmService` (foreground, type `specialUse` on API 34+, property
+  `android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE` explains why). The service registers a dynamic receiver
+  for the sticky `ACTION_BATTERY_CHANGED` to watch the live percent; once it reaches
+  `Store.chargeAlarmPct` it plays the phone's own alarm ringtone on a loop (RingtoneManager,
+  `isLooping=true`, `AudioAttributes.USAGE_ALARM`) + a repeating vibration pattern, and keeps a
+  notification up with "Stop ringing" (stops just the sound/vibration for this charge, not the
+  feature). Stops itself the moment `EXTRA_PLUGGED` reads 0 (unplugged) or on "Stop ringing".
+- `Store.kt`: `chargeAlarmOn` (Boolean, default false), `chargeAlarmPct` (Int, default 80).
+- `AboutPages.kt`: new "Charging alarm" card on `about:phone` (Phone Doctor page) - toggle switch +
+  a percent number input (50-100). Bridge: `chargeAlarmState()` (JSON `{on,pct}`), `setChargeAlarm(on)`
+  (also starts/stops the service immediately if already plugged in right now, not just on next plug),
+  `setChargeAlarmPct(pct)`.
+- Manifest: `ChargeAlarmReceiver` (receiver, not exported) + `ChargeAlarmService` (service,
+  foregroundServiceType `specialUse` + its `<property>` tag), permissions
+  `FOREGROUND_SERVICE_SPECIAL_USE` + `VIBRATE`.
+- Checked with the local Kotlin syntax pipeline (same noise as always - no real android.jar here, so
+  `BroadcastReceiver`/`Service` overrides show as "overrides nothing"; this is the same category of
+  noise NiroboWidgets.kt already has, not a new problem) and the embedded JS with `node --check` (clean).
+  NOT tested on a real phone - cannot compile here.
+- NEXT: upload `ChargeAlarm.kt`, `Store.kt`, `AboutPages.kt`, `AndroidManifest.xml`, `CLAUDE.md`. On a
+  real phone: turn the alarm on in about:phone, plug in, let it reach the percent, confirm it rings on
+  a loop and that "Stop ringing" and unplugging both stop it. If `specialUse` is rejected on some OEM
+  phones (a few Chinese skins restrict it further), the fallback is dropping the `android:name` property
+  value to something more generic, or asking the user which phone brand/Android version first.
