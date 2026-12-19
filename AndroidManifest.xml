@@ -352,5 +352,19 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- about:phone "Screen & volume gestures": only used to lock the screen on double-tap,
+             when the person turns BOTH this on in about:phone AND the service on in Android's own
+             Settings > Accessibility. Off by default; reads no screen content. -->
+        <service
+            android:name=".NiroboAccessibilityService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/gesture_access" />
+        </service>
     </application>
 </manifest>

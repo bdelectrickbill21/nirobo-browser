@@ -101,6 +101,16 @@ internal class Store(ctx: Context, space: String = "") {
         get() = p.getInt("charge_alarm_pct", 80)
         set(v) = p.edit().putInt("charge_alarm_pct", v).apply()
 
+    /** about:phone "Screen & volume gestures". Double-tap anywhere to lock the screen (needs Accessibility turned on). */
+    var gestureDoubleTapOff: Boolean
+        get() = p.getBoolean("gesture_dtap_off", false)
+        set(v) = p.edit().putBoolean("gesture_dtap_off", v).apply()
+
+    /** Drag up/down near the top of the screen to change media volume. No special permission needed. */
+    var gestureVolumeSwipe: Boolean
+        get() = p.getBoolean("gesture_vol_swipe", false)
+        set(v) = p.edit().putBoolean("gesture_vol_swipe", v).apply()
+
     /** True = the address bar sits at the bottom of the screen (Chrome has this choice too). */
     var barBottom: Boolean
         get() = p.getBoolean("bar_bottom", false)
